@@ -484,7 +484,7 @@ _job_ready = threading.Event()
 _power_lock = threading.Lock()
 _health_lock = threading.Lock()
 _health = {"pc_up": None, "pc_on": None, "active_sessions": None,
-           "session_check_ok": False, "checked": None}
+           "session_check_ok": False, "session_state": "unknown", "checked": None}
 
 
 def put_job(job):
@@ -517,6 +517,9 @@ def wake_pc():
     if pc_host_up():
         return {"sent": False, "pc_on": True, "ollama_up": False}
     send_magic()
+    with _lock:
+        state["we_woke"] = True
+        state["last"] = time.time()
     return {"sent": True, "pc_on": False, "ollama_up": False}
 
 
@@ -540,28 +543,29 @@ def send_magic():
     if os.path.exists("/var/run/docker.sock"):
         try:
             image_result = run(["docker", "inspect", "ai-hub", "--format", "{{.Image}}"], 10)
-            if image_result.returncode == 0:
-                image = image_result.stdout.strip()
-                mac = re.sub(r"[^0-9a-fA-F]", "", PC_MAC)
-                code = (
-                    "import socket,sys;"
-                    "mac=bytes.fromhex(sys.argv[1]);"
-                    "packet=b'\\xff'*6+mac*16;"
-                    "addresses=[x for x in sys.argv[2:] if x];"
-                    "sock=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);"
-                    "sock.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1);"
-                    "[sock.sendto(packet,(addr,9)) for addr in addresses];"
-                    "sock.close()"
-                )
-                helper = run([
-                    "docker", "run", "--rm", "--network", "host",
-                    "--entrypoint", "python", image, "-c", code, mac, *addresses
-                ], 20)
-                if helper.returncode == 0:
-                    return
-                log("host-network Wake-on-LAN helper failed:", helper.stderr.strip())
+            if image_result.returncode != 0:
+                raise RuntimeError(image_result.stderr.strip() or "could not inspect ai-hub image")
+            image = image_result.stdout.strip()
+            mac = re.sub(r"[^0-9a-fA-F]", "", PC_MAC)
+            code = (
+                "import socket,sys;"
+                "mac=bytes.fromhex(sys.argv[1]);"
+                "packet=b'\\xff'*6+mac*16;"
+                "addresses=[x for x in sys.argv[2:] if x];"
+                "sock=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);"
+                "sock.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1);"
+                "[sock.sendto(packet,(addr,9)) for addr in addresses];"
+                "sock.close()"
+            )
+            helper = run([
+                "docker", "run", "--rm", "--network", "host",
+                "--entrypoint", "python", image, "-c", code, mac, *addresses
+            ], 20)
+            if helper.returncode != 0:
+                raise RuntimeError(helper.stderr.strip() or "host-network helper returned a failure")
+            return
         except Exception as e:
-            log("host-network Wake-on-LAN helper failed:", e)
+            raise RuntimeError(f"Could not send Wake-on-LAN from the host network: {e}") from e
 
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -649,21 +653,28 @@ def pc_session_check_shell(poweroff=False):
     remote_command = shlex.join(shlex.split(PC_OFF_CMD)) if poweroff else ""
     return (
         "session_output=$(loginctl list-sessions --no-legend 2>/dev/null) || exit 2; "
-        "active=0; "
+        "active=0; locked_count=0; greeter=0; "
         "for sid in $(printf '%s\\n' \"$session_output\" | awk '{print $1}'); do "
         "[ -n \"$sid\" ] || continue; "
         "props=$(loginctl show-session \"$sid\" --no-pager "
-        "-p State -p Active -p IdleHint -p LockedHint -p Type -p Class "
+        "-p State -p Active -p IdleHint -p LockedHint -p Type -p Class -p Name "
         "2>/dev/null) || exit 2; "
-        "locked=$(printf '%s\\n' \"$props\" | sed -n 's/^LockedHint=//p' | head -n1); "
+        "locked_hint=$(printf '%s\\n' \"$props\" | sed -n 's/^LockedHint=//p' | head -n1); "
         "stype=$(printf '%s\\n' \"$props\" | sed -n 's/^Type=//p' | head -n1); "
         "class=$(printf '%s\\n' \"$props\" | sed -n 's/^Class=//p' | head -n1); "
-        "if [ \"$stype\" != greeter ] && [ \"$class\" != greeter ]; then "
-        "if [ \"$locked\" != yes ] "
+        "name=$(printf '%s\\n' \"$props\" | sed -n 's/^Name=//p' | head -n1); "
+        "if [ \"$stype\" = greeter ] || [ \"$class\" = greeter ] || [ \"$name\" = sddm ]; then "
+        "greeter=1; "
+        "else "
+        "if [ \"$locked_hint\" = yes ]; then locked_count=1; fi; "
+        "if [ \"$locked_hint\" != yes ] "
         "&& printf '%s\\n' \"$props\" | grep -Eq '^(Active=yes|State=active|IdleHint=no)$'; then "
         "active=$((active+1)); fi; fi; "
         "done; "
         "if [ \"$active\" -gt 0 ]; then echo 'SessionActive=yes'; exit 3; fi"
+        "; if [ \"$locked_count\" -gt 0 ]; then echo 'SessionLocked=yes'; "
+        "elif [ \"$greeter\" -gt 0 ]; then echo 'SessionGreeter=yes'; "
+        "else echo 'SessionNone=yes'; fi"
         + (f"; exec {remote_command}; exit 0" if poweroff and remote_command else "; exit 0")
     )
 
@@ -701,8 +712,14 @@ def pc_has_active_sessions():
 
 def pc_session_status():
     """Return True for active, False for inactive, or None when state is unknown."""
+    status = pc_session_state()
+    return None if status == "unknown" else status == "active"
+
+
+def pc_session_state():
+    """Return active, locked, greeter, none, or unknown from logind."""
     if not PC_USER:
-        return None
+        return "unknown"
     cmd = ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
            "-o", "StrictHostKeyChecking=accept-new",
            "-o", f"UserKnownHostsFile={DATA}/known_hosts",
@@ -713,17 +730,21 @@ def pc_session_status():
             if p.returncode == 2:
                 log("active-session check failed: loginctl could not enumerate sessions")
             elif p.returncode == 3:
-                return True
+                return "active"
             log("active-session check failed:", p.stderr.strip()[:200])
-            return None
-        if "SessionActive=yes" in p.stdout:
-            return True
-        if "LockedDesktop=yes" in p.stdout:
-            return False
-        return False
+            return "unknown"
+        for marker, state_name in (
+            ("SessionActive=yes", "active"),
+            ("SessionLocked=yes", "locked"),
+            ("SessionGreeter=yes", "greeter"),
+            ("SessionNone=yes", "none"),
+        ):
+            if marker in p.stdout:
+                return state_name
+        return "unknown"
     except Exception as e:
         log("active-session check failed:", repr(e))
-        return None
+        return "unknown"
 
 
 def power_off_if_idle():
@@ -751,11 +772,12 @@ def idle_loop():
 def refresh_health():
     ollama_ready = ollama_up()
     pc_on = ollama_ready or pc_host_up()
-    session_status = pc_session_status()
+    session_state = pc_session_state()
     with _health_lock:
         _health.update(pc_up=ollama_ready, pc_on=pc_on,
-                       active_sessions=session_status is True,
-                       session_check_ok=session_status is not None, checked=time.time())
+                       active_sessions=session_state == "active",
+                       session_check_ok=session_state != "unknown",
+                       session_state=session_state, checked=time.time())
 
 
 def health_loop():
@@ -1480,6 +1502,7 @@ def system_status(account_id=None):
             "busy": busy, "worker_busy": worker_busy, "paused": paused, "queued": queued,
             "active_sessions": health["active_sessions"],
             "session_check_ok": health["session_check_ok"],
+            "session_state": health["session_state"],
             "health_checked": health["checked"] is not None}
 
 

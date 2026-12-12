@@ -183,12 +183,10 @@ sudo systemctl status --no-pager sshd
 
 Allow ports 22 and 11434 through a PC firewall if that firewall is enabled.
 
-### 2.6 Allow only controlled shutdown or suspend
-
-Replace `sudo systemctl poweroff` only if you intentionally want suspend instead.
+### 2.6 Allow controlled poweroff
 
 ```bash
-echo "$USER ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl suspend" | sudo tee /etc/sudoers.d/ai-poweroff
+echo "$USER ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff" | sudo tee /etc/sudoers.d/ai-poweroff
 sudo chmod 440 /etc/sudoers.d/ai-poweroff
 sudo visudo -cf /etc/sudoers.d/ai-poweroff
 ```
@@ -411,6 +409,7 @@ Rules:
 - Set `HUB_COOKIE_SECURE=true` only behind TLS. Keep it false for plain LAN HTTP.
 - Set `OLLAMA_URL` explicitly if Ollama is not at `http://PC_IP:11434`.
 - Set `LAN_BROADCAST` to your subnet broadcast, such as `192.168.1.255`, if 255.255.255.255 does not work.
+- `PC_OFF_CMD` defaults to `sudo systemctl poweroff`; leave it at that value for poweroff.
 
 Verify the file:
 
@@ -695,11 +694,12 @@ automatic shutdown behavior on the Arch PC with the greeter or KDE lockscreen
 active: it should power off after the configured idle period. If a real desktop
 user session is unlocked and active, the PC should remain on.
 
-The update uses systemd-logind session class and lock hints for greeter and
-desktop-session detection. An unlocked KDE Plasma session blocks automatic
-shutdown; a greeter or session reported as locked does not. Detection does not
-infer lock state from a screen-locker process, which can remain running after
-the desktop is unlocked. If SSH or session checks stop working, leave automatic
+The update uses systemd-logind session class, SDDM's `sddm` account, and lock
+hints for greeter and desktop-session detection. An unlocked desktop session
+blocks automatic shutdown; the SDDM greeter or a session reported as locked
+does not. The System page identifies locked and greeter sessions separately.
+Detection does not infer lock state from a screen-locker process, which can
+remain running after the desktop is unlocked. If SSH or session checks stop working, leave automatic
 shutdown disabled with `IDLE_OFF_MIN=0` and rerun the setup verifier:
 
 ```bash

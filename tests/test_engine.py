@@ -67,6 +67,29 @@ class EngineSafetyTests(unittest.TestCase):
             self.e.PC_MAC = original_mac
             self.e.LAN_BROADCAST = original_broadcast
 
+    def test_magic_packet_uses_host_network_helper_when_docker_socket_is_available(self):
+        self.e.PC_MAC = "AA:BB:CC:DD:EE:FF"
+        image = type("P", (), {"returncode": 0, "stdout": "hub-image\n", "stderr": ""})
+        helper = type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})
+        with patch.object(self.e.os.path, "exists", return_value=True), patch.object(
+            self.e, "run", side_effect=[image, helper]
+        ) as run:
+            self.e.send_magic()
+        command = run.call_args_list[1].args[0]
+        self.assertIn("--network", command)
+        self.assertIn("host", command)
+
+    def test_magic_packet_reports_host_helper_failure_without_container_network_fallback(self):
+        self.e.PC_MAC = "AA:BB:CC:DD:EE:FF"
+        image = type("P", (), {"returncode": 0, "stdout": "hub-image\n", "stderr": ""})
+        helper = type("P", (), {"returncode": 1, "stdout": "", "stderr": "network host denied"})
+        with patch.object(self.e.os.path, "exists", return_value=True), patch.object(
+            self.e, "run", side_effect=[image, helper]
+        ), patch.object(self.e.socket, "socket") as sock:
+            with self.assertRaisesRegex(RuntimeError, "network host denied"):
+                self.e.send_magic()
+            sock.assert_not_called()
+
     def test_wake_does_not_send_magic_packet_when_pc_is_already_reachable(self):
         with patch.object(self.e, "ollama_up", return_value=False), patch.object(
             self.e, "pc_host_up", return_value=True
@@ -75,6 +98,21 @@ class EngineSafetyTests(unittest.TestCase):
                 "sent": False, "pc_on": True, "ollama_up": False
             })
             send_magic.assert_not_called()
+
+    def test_manual_wake_marks_pc_for_idle_poweroff_after_timeout(self):
+        previous = dict(self.e.state)
+        try:
+            self.e.state.update(we_woke=False, last=0)
+            with patch.object(self.e, "ollama_up", return_value=False), patch.object(
+                self.e, "pc_host_up", return_value=False
+            ), patch.object(self.e, "send_magic"), patch.object(
+                self.e.time, "time", return_value=123
+            ):
+                self.assertTrue(self.e.wake_pc()["sent"])
+            self.assertTrue(self.e.state["we_woke"])
+            self.assertEqual(self.e.state["last"], 123)
+        finally:
+            self.e.state.update(previous)
 
     def test_ensure_pc_does_not_mark_an_already_on_pc_as_woken_by_hub(self):
         with patch.object(self.e, "ollama_up", side_effect=[False, True]), patch.object(
@@ -103,14 +141,14 @@ class EngineSafetyTests(unittest.TestCase):
 
     def test_active_session_detection_allows_no_sessions(self):
         with patch.object(self.e, "run", return_value=type("P", (), {
-            "returncode": 0, "stdout": "", "stderr": ""
+            "returncode": 0, "stdout": "SessionNone=yes\n", "stderr": ""
         })):
             self.assertFalse(self.e.pc_has_active_sessions())
 
     def test_locked_kde_lockscreen_does_not_block_shutdown(self):
         with patch.object(self.e, "run", return_value=type("P", (), {
             "returncode": 0,
-            "stdout": "Active=yes State=active LockedHint=yes IdleHint=no Type=x11 Class=user\n",
+            "stdout": "SessionLocked=yes\n",
             "stderr": ""
         })):
             self.assertFalse(self.e.pc_has_active_sessions())
@@ -118,7 +156,7 @@ class EngineSafetyTests(unittest.TestCase):
     def test_greeter_session_does_not_block_shutdown(self):
         with patch.object(self.e, "run", return_value=type("P", (), {
             "returncode": 0,
-            "stdout": "Active=yes State=active LockedHint=no IdleHint=no Type=greeter Class=greeter\n",
+            "stdout": "SessionGreeter=yes\n",
             "stderr": ""
         })):
             self.assertFalse(self.e.pc_has_active_sessions())
@@ -126,7 +164,8 @@ class EngineSafetyTests(unittest.TestCase):
     def test_kde_locker_process_cannot_override_unlocked_logind_session(self):
         script = self.e.pc_session_check_shell()
         self.assertIn("-p LockedHint", script)
-        self.assertIn('[ "$locked" != yes ]', script)
+        self.assertIn('[ "$locked_hint" != yes ]', script)
+        self.assertIn('[ "$name" = sddm ]', script)
         self.assertNotIn("/proc/[0-9]*/exe", script)
         self.assertNotIn("kscreenlocker_greet", script)
 
@@ -154,7 +193,24 @@ class EngineSafetyTests(unittest.TestCase):
             "fi\n"
         )
         self.assertEqual(result.returncode, 0)
-        self.assertNotIn("SessionActive=yes", result.stdout)
+        self.assertIn("SessionLocked=yes", result.stdout)
+
+    def test_sddm_named_user_session_is_ignored_even_without_greeter_class(self):
+        result = self.run_session_check(
+            "if [ \"$1\" = list-sessions ]; then\n"
+            "  printf '1 sddm seat0\\n'\n"
+            "else\n"
+            "  printf 'Active=yes\\nState=active\\nLockedHint=no\\nType=wayland\\nClass=user\\nName=sddm\\n'\n"
+            "fi\n"
+        )
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("SessionGreeter=yes", result.stdout)
+
+    def test_locked_session_state_is_reported_to_dashboard(self):
+        with patch.object(self.e, "run", return_value=type("P", (), {
+            "returncode": 0, "stdout": "SessionLocked=yes\n", "stderr": ""
+        })):
+            self.assertEqual(self.e.pc_session_state(), "locked")
 
     def test_active_session_check_fails_closed_on_ssh_error(self):
         with patch.object(self.e, "run", return_value=type("P", (), {
@@ -444,7 +500,7 @@ class EngineSafetyTests(unittest.TestCase):
         original_health = dict(self.e._health)
         try:
             with patch.object(self.e, "ollama_up", return_value=True), patch.object(
-                self.e, "pc_session_status", return_value=None
+                self.e, "pc_session_state", return_value="unknown"
             ), patch.object(self.e.time, "time", return_value=123):
                 self.e.refresh_health()
             status = self.e.system_status()
@@ -453,6 +509,7 @@ class EngineSafetyTests(unittest.TestCase):
             self.assertTrue(status["health_checked"])
             self.assertFalse(status["session_check_ok"])
             self.assertFalse(status["active_sessions"])
+            self.assertEqual(status["session_state"], "unknown")
         finally:
             self.e._health.update(original_health)
 
