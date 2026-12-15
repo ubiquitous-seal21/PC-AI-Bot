@@ -24,7 +24,7 @@ class EngineSafetyTests(unittest.TestCase):
         cls.e = load_engine()
         cls.e.PC_USER = "test-user"
 
-    def run_session_check(self, loginctl_body):
+    def run_session_check(self, loginctl_body, poweroff=False):
         with tempfile.TemporaryDirectory() as temp_dir:
             loginctl = os.path.join(temp_dir, "loginctl")
             with open(loginctl, "w", encoding="utf-8") as f:
@@ -32,13 +32,14 @@ class EngineSafetyTests(unittest.TestCase):
             os.chmod(loginctl, 0o755)
             env = os.environ.copy()
             env["PATH"] = temp_dir + os.pathsep + env.get("PATH", "")
-            return subprocess.run(
-                ["sh", "-c", self.e.pc_session_check_shell()],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            with patch.object(self.e, "PC_OFF_CMD", "echo poweroff-sent"):
+                return subprocess.run(
+                    ["sh", "-c", self.e.pc_session_check_shell(poweroff=poweroff)],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
 
     def test_magic_packet_accepts_only_a_valid_mac(self):
         self.e.PC_MAC = "AA:BB:CC:DD:EE:FF"
@@ -218,6 +219,25 @@ class EngineSafetyTests(unittest.TestCase):
         self.assertEqual(result.returncode, 3)
         self.assertIn("SessionActive=yes", result.stdout)
 
+    def test_failed_session_enumeration_defaults_to_unused_and_powers_off(self):
+        result = self.run_session_check("exit 1\n", poweroff=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("SessionUnknown=yes", result.stdout)
+        self.assertIn("poweroff-sent", result.stdout)
+
+    def test_unreadable_session_defaults_to_unused_and_powers_off(self):
+        result = self.run_session_check(
+            "if [ \"$1\" = list-sessions ]; then\n"
+            "  printf '1 alice seat0\\n'\n"
+            "else\n"
+            "  exit 1\n"
+            "fi\n",
+            poweroff=True,
+        )
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("SessionUnknown=yes", result.stdout)
+        self.assertIn("poweroff-sent", result.stdout)
+
     def test_sddm_named_user_session_is_ignored_even_without_greeter_class(self):
         result = self.run_session_check(
             "if [ \"$1\" = list-sessions ]; then\n"
@@ -241,11 +261,11 @@ class EngineSafetyTests(unittest.TestCase):
         })):
             self.assertEqual(self.e.pc_session_state(), "idle")
 
-    def test_active_session_check_fails_closed_on_ssh_error(self):
+    def test_unknown_session_check_does_not_count_as_active(self):
         with patch.object(self.e, "run", return_value=type("P", (), {
             "returncode": 255, "stdout": "", "stderr": "offline"
         })):
-            self.assertTrue(self.e.pc_has_active_sessions())
+            self.assertFalse(self.e.pc_has_active_sessions())
 
     def test_power_off_requires_pc_address_and_user(self):
         original_ip = self.e.PC_IP

@@ -477,8 +477,8 @@ async function loadSys(){
   line("Email",s.email_ready?"configured":"not configured (see .env)",s.email_ready);
   line("Recipients",s.recipients.join(", ")||"none set",s.recipients.length>0);line("FreshRSS",s.freshrss_ready?"configured":"not configured (see .env)",s.freshrss_ready);
   line("Models",s.text_model+" (text), "+s.vision_model+" (vision)");line("PC address",s.pc_ip);
-  const sessionText=!s.health_checked?"checking":!s.session_check_ok?"could not verify; automatic shutdown is blocked":s.session_state==="active"?"desktop in use: automatic shutdown blocked":s.session_state==="locked"?"locked desktop detected: automatic shutdown allowed":s.session_state==="idle"?"desktop session idle: automatic shutdown allowed":s.session_state==="greeter"?"SDDM greeter detected: automatic shutdown allowed":"no desktop session detected";
-  line("Desktop safety",sessionText,s.health_checked?s.session_check_ok&&!s.active_sessions:undefined);
+  const sessionText=!s.health_checked?"checking":!s.session_check_ok?"could not verify; assuming no active session":s.session_state==="active"?"desktop in use: automatic shutdown blocked":s.session_state==="locked"?"locked desktop detected: automatic shutdown allowed":s.session_state==="idle"?"desktop session idle: automatic shutdown allowed":s.session_state==="greeter"?"SDDM greeter detected: automatic shutdown allowed":"no desktop session detected";
+  line("Desktop safety",sessionText,s.health_checked?!s.active_sessions:undefined);
   line("AI scheduler",s.paused?"paused":"running",!s.paused);
 }
 $("#wakeBtn").onclick=async()=>{try{const s=await api("POST","/api/pc/wake",{});toast(s.ollama_up?"PC and Ollama are already ready":s.pc_on?"PC is already on, but Ollama is unreachable":"Magic packet sent")}catch(e){toast(e.message)}};
@@ -491,7 +491,7 @@ function renderStatus(s){
   const activity=st.paused?"Paused":(st.worker_busy||st.busy?"Working":st.queued?"Queued":"Idle");
   $("#activityState").textContent=activity;$("#activityState").className="pill "+(activity==="Working"?"ok":"");
   $("#pauseBtn").textContent=st.paused?"Resume AI":"Pause AI";
-  const sessionLabel=!st.health_checked?"checking":!st.session_check_ok?"session status unknown":st.session_state==="active"?"desktop in use":st.session_state==="locked"?"desktop locked":st.session_state==="idle"?"desktop session idle":st.session_state==="greeter"?"SDDM greeter":"no active desktop session";
+  const sessionLabel=!st.health_checked?"checking":!st.session_check_ok?"session check unavailable (assuming unused)":st.session_state==="active"?"desktop in use":st.session_state==="locked"?"desktop locked":st.session_state==="idle"?"desktop session idle":st.session_state==="greeter"?"SDDM greeter":"no active desktop session";
   $("#widgetActivity").textContent=st.queued+" queued · "+st.busy+" active jobs · "+sessionLabel;
   const pcUsage=!st.health_checked?"Checking PC/Ollama":st.pc_up?"Ollama reachable":st.pc_on?"PC on · Ollama unreachable":"PC/Ollama offline";
   $("#widgetUsage").textContent=pcUsage+" · "+st.text_model+" · "+st.vision_model;
