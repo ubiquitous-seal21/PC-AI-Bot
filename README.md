@@ -701,10 +701,12 @@ blocks automatic shutdown only while it is unlocked and logind reports it as
 not idle. An idle or locked session and the SDDM greeter do not block shutdown.
 This also permits shutdown at the Gnomish SDDM greeter or while its Plasma
 lockscreen is idle/locked. The System page distinguishes active, idle, locked,
-and greeter sessions. Detection does not infer lock state from a screen-locker
-process, which can remain running after the desktop is unlocked. If SSH or
-session checks stop working, leave automatic shutdown disabled with
-`IDLE_OFF_MIN=0` and rerun the setup verifier:
+greeter, and unavailable session checks. If logind cannot report sessions, the
+hub assumes the PC is unused and allows automatic shutdown; use
+`IDLE_OFF_MIN=0` if that assumption is unsafe for your setup. SSH must still
+work to send the power-off command. Detection does not infer lock state from a
+screen-locker process, which can remain running after the desktop is unlocked.
+Rerun the setup verifier if SSH stops working:
 
 ```bash
 ./scripts/verify_setup.sh

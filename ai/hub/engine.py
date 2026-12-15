@@ -652,13 +652,15 @@ def power_off_pc():
 def pc_session_check_shell(poweroff=False):
     remote_command = shlex.join(shlex.split(PC_OFF_CMD)) if poweroff else ""
     return (
-        "session_output=$(loginctl list-sessions --no-legend 2>/dev/null) || exit 2; "
+        "check_failed=0; "
+        "session_output=$(loginctl list-sessions --no-legend 2>/dev/null) || "
+        "{ session_output=''; check_failed=1; }; "
         "active=0; locked_count=0; idle_count=0; greeter=0; "
         "for sid in $(printf '%s\\n' \"$session_output\" | awk '{print $1}'); do "
         "[ -n \"$sid\" ] || continue; "
         "props=$(loginctl show-session \"$sid\" --no-pager "
         "-p State -p Active -p IdleHint -p LockedHint -p Type -p Class -p Name "
-        "2>/dev/null) || exit 2; "
+        "2>/dev/null) || { check_failed=1; continue; }; "
         "locked_hint=$(printf '%s\\n' \"$props\" | sed -n 's/^LockedHint=//p' | head -n1); "
         "idle_hint=$(printf '%s\\n' \"$props\" | sed -n 's/^IdleHint=//p' | head -n1); "
         "stype=$(printf '%s\\n' \"$props\" | sed -n 's/^Type=//p' | head -n1); "
@@ -673,7 +675,8 @@ def pc_session_check_shell(poweroff=False):
         "active=$((active+1)); fi; fi; "
         "done; "
         "if [ \"$active\" -gt 0 ]; then echo 'SessionActive=yes'; exit 3; fi"
-        "; if [ \"$locked_count\" -gt 0 ]; then echo 'SessionLocked=yes'; "
+        "; if [ \"$check_failed\" -gt 0 ]; then echo 'SessionUnknown=yes'; "
+        "elif [ \"$locked_count\" -gt 0 ]; then echo 'SessionLocked=yes'; "
         "elif [ \"$greeter\" -gt 0 ]; then echo 'SessionGreeter=yes'; "
         "elif [ \"$idle_count\" -gt 0 ]; then echo 'SessionIdle=yes'; "
         "else echo 'SessionNone=yes'; fi"
@@ -708,8 +711,8 @@ def power_off_pc_if_idle():
 
 
 def pc_has_active_sessions():
-    """Fail closed: if session state cannot be verified, do not auto-power-off."""
-    return pc_session_status() is not False
+    """Only a confirmed active session blocks automatic power-off."""
+    return pc_session_status() is True
 
 
 def pc_session_status():
@@ -741,6 +744,7 @@ def pc_session_state():
             ("SessionGreeter=yes", "greeter"),
             ("SessionIdle=yes", "idle"),
             ("SessionNone=yes", "none"),
+            ("SessionUnknown=yes", "unknown"),
         ):
             if marker in p.stdout:
                 return state_name
