@@ -653,27 +653,29 @@ def pc_session_check_shell(poweroff=False):
     remote_command = shlex.join(shlex.split(PC_OFF_CMD)) if poweroff else ""
     return (
         "session_output=$(loginctl list-sessions --no-legend 2>/dev/null) || exit 2; "
-        "active=0; locked_count=0; greeter=0; "
+        "active=0; locked_count=0; idle_count=0; greeter=0; "
         "for sid in $(printf '%s\\n' \"$session_output\" | awk '{print $1}'); do "
         "[ -n \"$sid\" ] || continue; "
         "props=$(loginctl show-session \"$sid\" --no-pager "
         "-p State -p Active -p IdleHint -p LockedHint -p Type -p Class -p Name "
         "2>/dev/null) || exit 2; "
         "locked_hint=$(printf '%s\\n' \"$props\" | sed -n 's/^LockedHint=//p' | head -n1); "
+        "idle_hint=$(printf '%s\\n' \"$props\" | sed -n 's/^IdleHint=//p' | head -n1); "
         "stype=$(printf '%s\\n' \"$props\" | sed -n 's/^Type=//p' | head -n1); "
         "class=$(printf '%s\\n' \"$props\" | sed -n 's/^Class=//p' | head -n1); "
         "name=$(printf '%s\\n' \"$props\" | sed -n 's/^Name=//p' | head -n1); "
         "if [ \"$stype\" = greeter ] || [ \"$class\" = greeter ] || [ \"$name\" = sddm ]; then "
         "greeter=1; "
         "else "
-        "if [ \"$locked_hint\" = yes ]; then locked_count=1; fi; "
-        "if [ \"$locked_hint\" != yes ] "
-        "&& printf '%s\\n' \"$props\" | grep -Eq '^(Active=yes|State=active|IdleHint=no)$'; then "
+        "if [ \"$locked_hint\" = yes ]; then locked_count=1; "
+        "elif [ \"$idle_hint\" = yes ]; then idle_count=1; "
+        "elif printf '%s\\n' \"$props\" | grep -Eq '^(Active=yes|State=active|IdleHint=no)$'; then "
         "active=$((active+1)); fi; fi; "
         "done; "
         "if [ \"$active\" -gt 0 ]; then echo 'SessionActive=yes'; exit 3; fi"
         "; if [ \"$locked_count\" -gt 0 ]; then echo 'SessionLocked=yes'; "
         "elif [ \"$greeter\" -gt 0 ]; then echo 'SessionGreeter=yes'; "
+        "elif [ \"$idle_count\" -gt 0 ]; then echo 'SessionIdle=yes'; "
         "else echo 'SessionNone=yes'; fi"
         + (f"; exec {remote_command}; exit 0" if poweroff and remote_command else "; exit 0")
     )
@@ -717,7 +719,7 @@ def pc_session_status():
 
 
 def pc_session_state():
-    """Return active, locked, greeter, none, or unknown from logind."""
+    """Return active, locked, idle, greeter, none, or unknown from logind."""
     if not PC_USER:
         return "unknown"
     cmd = ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
@@ -737,6 +739,7 @@ def pc_session_state():
             ("SessionActive=yes", "active"),
             ("SessionLocked=yes", "locked"),
             ("SessionGreeter=yes", "greeter"),
+            ("SessionIdle=yes", "idle"),
             ("SessionNone=yes", "none"),
         ):
             if marker in p.stdout:
