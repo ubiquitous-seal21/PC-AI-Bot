@@ -161,10 +161,11 @@ class EngineSafetyTests(unittest.TestCase):
         })):
             self.assertFalse(self.e.pc_has_active_sessions())
 
-    def test_kde_locker_process_cannot_override_unlocked_logind_session(self):
+    def test_shutdown_uses_logind_lock_and_idle_hints_not_locker_process(self):
         script = self.e.pc_session_check_shell()
         self.assertIn("-p LockedHint", script)
-        self.assertIn('[ "$locked_hint" != yes ]', script)
+        self.assertIn("-p IdleHint", script)
+        self.assertIn('[ "$idle_hint" = yes ]', script)
         self.assertIn('[ "$name" = sddm ]', script)
         self.assertNotIn("/proc/[0-9]*/exe", script)
         self.assertNotIn("kscreenlocker_greet", script)
@@ -195,6 +196,28 @@ class EngineSafetyTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertIn("SessionLocked=yes", result.stdout)
 
+    def test_idle_active_seat_session_does_not_block_shutdown(self):
+        result = self.run_session_check(
+            "if [ \"$1\" = list-sessions ]; then\n"
+            "  printf '1 alice seat0\\n'\n"
+            "else\n"
+            "  printf 'Active=yes\\nState=active\\nIdleHint=yes\\nLockedHint=no\\nType=wayland\\nClass=user\\nName=alice\\n'\n"
+            "fi\n"
+        )
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("SessionIdle=yes", result.stdout)
+
+    def test_unlocked_non_idle_session_still_blocks_shutdown(self):
+        result = self.run_session_check(
+            "if [ \"$1\" = list-sessions ]; then\n"
+            "  printf '1 alice seat0\\n'\n"
+            "else\n"
+            "  printf 'Active=yes\\nState=active\\nIdleHint=no\\nLockedHint=no\\nType=wayland\\nClass=user\\nName=alice\\n'\n"
+            "fi\n"
+        )
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("SessionActive=yes", result.stdout)
+
     def test_sddm_named_user_session_is_ignored_even_without_greeter_class(self):
         result = self.run_session_check(
             "if [ \"$1\" = list-sessions ]; then\n"
@@ -211,6 +234,12 @@ class EngineSafetyTests(unittest.TestCase):
             "returncode": 0, "stdout": "SessionLocked=yes\n", "stderr": ""
         })):
             self.assertEqual(self.e.pc_session_state(), "locked")
+
+    def test_idle_session_state_is_reported_to_dashboard(self):
+        with patch.object(self.e, "run", return_value=type("P", (), {
+            "returncode": 0, "stdout": "SessionIdle=yes\n", "stderr": ""
+        })):
+            self.assertEqual(self.e.pc_session_state(), "idle")
 
     def test_active_session_check_fails_closed_on_ssh_error(self):
         with patch.object(self.e, "run", return_value=type("P", (), {

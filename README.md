@@ -692,15 +692,19 @@ docker compose logs --tail=100 ai-hub
 Keep `IDLE_OFF_MIN=30` or higher until the rebuilt hub is running. Verify
 automatic shutdown behavior on the Arch PC with the greeter or KDE lockscreen
 active: it should power off after the configured idle period. If a real desktop
-user session is unlocked and active, the PC should remain on.
+user session is unlocked and logind reports it as not idle, the PC should
+remain on.
 
 The update uses systemd-logind session class, SDDM's `sddm` account, and lock
-hints for greeter and desktop-session detection. An unlocked desktop session
-blocks automatic shutdown; the SDDM greeter or a session reported as locked
-does not. The System page identifies locked and greeter sessions separately.
-Detection does not infer lock state from a screen-locker process, which can
-remain running after the desktop is unlocked. If SSH or session checks stop working, leave automatic
-shutdown disabled with `IDLE_OFF_MIN=0` and rerun the setup verifier:
+and idle hints for greeter and desktop-session detection. A desktop session
+blocks automatic shutdown only while it is unlocked and logind reports it as
+not idle. An idle or locked session and the SDDM greeter do not block shutdown.
+This also permits shutdown at the Gnomish SDDM greeter or while its Plasma
+lockscreen is idle/locked. The System page distinguishes active, idle, locked,
+and greeter sessions. Detection does not infer lock state from a screen-locker
+process, which can remain running after the desktop is unlocked. If SSH or
+session checks stop working, leave automatic shutdown disabled with
+`IDLE_OFF_MIN=0` and rerun the setup verifier:
 
 ```bash
 ./scripts/verify_setup.sh
