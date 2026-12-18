@@ -161,8 +161,9 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
 <section id="t-sys" class="panel hide">
   <h2>System</h2>
   <div id="sysInfo"></div>
+  <label><input type="checkbox" id="autoPowerOffDisabled"> Disable automatic power-off for this session</label>
   <p><button class="btn alt" id="wakeBtn">Wake the PC</button> <button class="btn alt" id="offBtn">Power off the PC</button> <button class="btn" id="pauseBtn">Pause AI</button></p>
-  <p class="mute">The hub only powers off a PC it woke itself, after it has been idle. These buttons override that.</p>
+  <p class="mute">The hub only powers off a PC it woke itself, after it has been idle. This switch resets when the hub restarts or next wakes the PC; the buttons override the automatic behavior.</p>
 </section>
 </div><aside class="side" id="sideWidgets">
   <div class="widget"><h2>Activity</h2><div id="widgetActivity" class="mute">Loading...</div></div>
@@ -479,13 +480,24 @@ async function loadSys(){
   line("Models",s.text_model+" (text), "+s.vision_model+" (vision)");line("PC address",s.pc_ip);
   const sessionText=!s.health_checked?"checking":!s.session_check_ok?"could not verify; assuming no active session":s.session_state==="active"?"desktop in use: automatic shutdown blocked":s.session_state==="locked"?"locked desktop detected: automatic shutdown allowed":s.session_state==="idle"?"desktop session idle: automatic shutdown allowed":s.session_state==="greeter"?"SDDM greeter detected: automatic shutdown allowed":"no desktop session detected";
   line("Desktop safety",sessionText,s.health_checked?!s.active_sessions:undefined);
+  line("Automatic power-off",s.auto_poweroff_disabled?"disabled for this session":"enabled",!s.auto_poweroff_disabled);
   line("AI scheduler",s.paused?"paused":"running",!s.paused);
 }
 $("#wakeBtn").onclick=async()=>{try{const s=await api("POST","/api/pc/wake",{});toast(s.ollama_up?"PC and Ollama are already ready":s.pc_on?"PC is already on, but Ollama is unreachable":"Magic packet sent")}catch(e){toast(e.message)}};
 $("#offBtn").onclick=async()=>{if(confirm("Power the PC off now?")){try{await api("POST","/api/pc/off",{});toast("Power-off sent")}catch(e){toast(e.message)}}};
+$("#autoPowerOffDisabled").onchange=async e=>{
+  const disabled=e.target.checked;
+  try{
+    await api("PUT","/api/pc/auto-poweroff",{disabled});
+    if(S&&S.status)S.status.auto_poweroff_disabled=disabled;
+    toast(disabled?"Automatic power-off disabled for this session":"Automatic power-off enabled");
+    loadSys();
+  }catch(error){e.target.checked=!disabled;toast(error.message)}
+};
 $("#pauseBtn").onclick=async()=>{try{const pa=!(S&&S.status&&S.status.paused);const j=await api("PUT","/api/pc/pause",{paused:pa});S.status.paused=j.paused;$("#pauseBtn").textContent=j.paused?"Resume AI":"Pause AI";toast(j.paused?"AI paused":"AI resumed")}catch(e){toast(e.message)}};
 function renderStatus(s){
   const st=s.status;
+  $("#autoPowerOffDisabled").checked=!!st.auto_poweroff_disabled;
   const pcLabel=!st.health_checked?"checking":st.pc_up?"on":st.pc_on?"on · Ollama offline":"off";
   $("#pcState").textContent="PC: "+pcLabel;$("#pcState").className="pill "+(st.pc_up?"ok":"");
   const activity=st.paused?"Paused":(st.worker_busy||st.busy?"Working":st.queued?"Queued":"Idle");

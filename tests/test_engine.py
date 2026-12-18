@@ -598,6 +598,30 @@ class EngineSafetyTests(unittest.TestCase):
         self.assertFalse(job_thread.is_alive())
         self.assertTrue(job_started.is_set())
 
+    def test_auto_poweroff_can_be_disabled_for_current_process(self):
+        original_idle = self.e.IDLE_OFF_MIN
+        original_state = dict(self.e.state)
+        self.e.IDLE_OFF_MIN = 1
+        self.e.state.update(last=0, busy=0, worker_busy=False, we_woke=True)
+        try:
+            self.assertTrue(self.e.set_auto_poweroff_disabled(True))
+            with patch.object(self.e, "power_off_pc_if_idle") as power_off:
+                self.assertFalse(self.e.power_off_if_idle())
+                power_off.assert_not_called()
+            self.assertTrue(self.e.system_status()["auto_poweroff_disabled"])
+        finally:
+            self.e.IDLE_OFF_MIN = original_idle
+            self.e.state.update(original_state)
+        self.assertFalse(self.e.state["auto_poweroff_disabled"])
+
+    def test_auto_poweroff_override_resets_when_wake_on_lan_starts_pc(self):
+        self.e.state["auto_poweroff_disabled"] = True
+        with patch.object(self.e, "ollama_up", side_effect=[False, True]), patch.object(
+            self.e, "pc_host_up", return_value=False
+        ), patch.object(self.e, "send_magic"), patch.object(self.e.time, "sleep"):
+            self.e.ensure_pc(timeout=10)
+        self.assertFalse(self.e.state["auto_poweroff_disabled"])
+
 
 if __name__ == "__main__":
     unittest.main()
