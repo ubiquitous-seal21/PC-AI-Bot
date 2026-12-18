@@ -706,6 +706,10 @@ hub assumes the PC is unused and allows automatic shutdown; use
 `IDLE_OFF_MIN=0` if that assumption is unsafe for your setup. SSH must still
 work to send the power-off command. Detection does not infer lock state from a
 screen-locker process, which can remain running after the desktop is unlocked.
+If the desktop is in use but detection fails, disable automatic power-off on
+the System page. This switch applies to the current PC session and resets on
+hub restart or the next time the hub wakes the PC; it does not change manual
+power-off controls or the `IDLE_OFF_MIN` setting.
 Rerun the setup verifier if SSH stops working:
 
 ```bash

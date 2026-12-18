@@ -43,6 +43,18 @@ class AppRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(self.hub.E.state["paused"])
 
+    def test_auto_poweroff_route_requires_a_boolean_and_sets_session_override(self):
+        response = self.client.put("/api/pc/auto-poweroff", headers={"X-Hub": "1"},
+                                   json={"disabled": "true"})
+        self.assertEqual(response.status_code, 400)
+
+        response = self.client.put("/api/pc/auto-poweroff", headers={"X-Hub": "1"},
+                                   json={"disabled": True})
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertTrue(response.json["disabled"])
+        self.assertTrue(self.hub.E.state["auto_poweroff_disabled"])
+        self.hub.E.set_auto_poweroff_disabled(False)
+
     def test_stale_account_session_is_cleared(self):
         client = self.hub.app.test_client()
         with client.session_transaction() as session:

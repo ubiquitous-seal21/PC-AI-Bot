@@ -283,6 +283,13 @@ def pc_pause():
     return ok(paused=E.set_paused(raw["paused"]))
 
 
+@app.put("/api/pc/auto-poweroff")
+def pc_auto_poweroff():
+    raw = request.get_json(silent=True) or {}
+    if not isinstance(raw.get("disabled"), bool):
+        return err("Disabled must be a boolean.")
+    return ok(disabled=E.set_auto_poweroff_disabled(raw["disabled"]))
+
 
 
 @app.post("/api/chat")

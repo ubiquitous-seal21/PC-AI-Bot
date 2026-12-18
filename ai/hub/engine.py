@@ -477,7 +477,7 @@ def run(cmd, timeout):
 
 # ---------- PC power ----------
 state = {"last": time.time(), "busy": 0, "worker_busy": False,
-         "paused": False, "we_woke": False}
+         "paused": False, "we_woke": False, "auto_poweroff_disabled": False}
 jobs = queue.Queue()
 _job_lock = threading.Lock()
 _job_ready = threading.Event()
@@ -519,6 +519,7 @@ def wake_pc():
     send_magic()
     with _lock:
         state["we_woke"] = True
+        state["auto_poweroff_disabled"] = False
         state["last"] = time.time()
     return {"sent": True, "pc_on": False, "ollama_up": False}
 
@@ -595,6 +596,8 @@ def ensure_pc(timeout=300):
             send_magic()
             last_send = time.time()
             sent_wake = True
+            with _lock:
+                state["auto_poweroff_disabled"] = False
         time.sleep(5)
         if ollama_up():
             if sent_wake:
@@ -685,6 +688,9 @@ def pc_session_check_shell(poweroff=False):
 
 
 def power_off_pc_if_idle():
+    with _lock:
+        if state["auto_poweroff_disabled"]:
+            return False
     if not PC_USER or not PC_IP:
         return False
     remote_command = shlex.split(PC_OFF_CMD)
@@ -760,6 +766,8 @@ def power_off_if_idle():
     with _power_lock:
         with _job_lock:
             with _lock:
+                if state["auto_poweroff_disabled"]:
+                    return False
                 idle = (state["busy"] == 0 and not state["worker_busy"] and jobs.empty()
                         and time.time() - state["last"] > IDLE_OFF_MIN * 60)
                 woke = state["we_woke"]
@@ -1497,6 +1505,7 @@ def system_status(account_id=None):
         busy = state["busy"]
         worker_busy = state["worker_busy"]
         paused = state["paused"]
+        auto_poweroff_disabled = state["auto_poweroff_disabled"]
         queued = jobs.qsize()
     general = account_kv_get(account_id, "general", {}) if account_id is not None else (kv_get("general") or {})
     recipients = get_recipients(account_id) if MAIL_TO or (general or {}).get("recipients") else []
@@ -1507,6 +1516,7 @@ def system_status(account_id=None):
             "freshrss_ready": bool(FRESH_URL and FRESH_USER and FRESH_PASS),
             "text_model": TEXT_MODEL, "vision_model": VISION_MODEL, "pc_ip": PC_IP,
             "busy": busy, "worker_busy": worker_busy, "paused": paused, "queued": queued,
+            "auto_poweroff_disabled": auto_poweroff_disabled,
             "active_sessions": health["active_sessions"],
             "session_check_ok": health["session_check_ok"],
             "session_state": health["session_state"],
@@ -1519,3 +1529,9 @@ def set_paused(paused):
         state["paused"] = paused
     kv_set("paused", paused)
     return state["paused"]
+
+
+def set_auto_poweroff_disabled(disabled):
+    with _lock:
+        state["auto_poweroff_disabled"] = bool(disabled)
+        return state["auto_poweroff_disabled"]
