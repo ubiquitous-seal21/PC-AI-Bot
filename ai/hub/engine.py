@@ -1384,18 +1384,20 @@ def tick(now=None):
             start = deliver - datetime.timedelta(minutes=s["prep_minutes"])
             build_key = account_key(aid, "last_build")
             attempt_key = account_key(aid, "last_build_attempt")
-            if start <= now <= deliver + grace and kv_get(build_key) != today and kv_get(attempt_key) != today:
+            if start <= now <= deliver + grace:
                 day_start = datetime.datetime.combine(now.date(), datetime.time.min).timestamp()
                 next_day = datetime.datetime.combine(now.date() + datetime.timedelta(days=1),
                                                      datetime.time.min).timestamp()
                 existing = sql(
-                    "SELECT id FROM runs WHERE kind='briefing' AND account_id=? AND auto=1 "
-                    "AND created>=? AND created<? LIMIT 1", (aid, day_start, next_day))
+                    "SELECT id,status FROM runs WHERE kind='briefing' AND account_id=? AND auto=1 "
+                    "AND created>=? AND created<? ORDER BY id LIMIT 2", (aid, day_start, next_day))
                 if existing:
-                    kv_set(attempt_key, today)
+                    if len(existing) == 1 and existing[0]["status"] == "error":
+                        enqueue_briefing(auto=1, account_id=aid)
                 else:
-                    enqueue_briefing(auto=1, account_id=aid)
-                    kv_set(attempt_key, today)
+                    if kv_get(build_key) != today and kv_get(attempt_key) != today:
+                        enqueue_briefing(auto=1, account_id=aid)
+                        kv_set(attempt_key, today)
             if now >= deliver:
                 for r in sql("SELECT id,created FROM runs WHERE kind='briefing' AND status='ready' AND auto=1 AND emailed=0 AND account_id=?", (aid,)):
                     run_date = datetime.datetime.fromtimestamp(r["created"]).date().isoformat()

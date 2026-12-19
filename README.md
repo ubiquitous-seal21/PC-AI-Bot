@@ -587,6 +587,8 @@ Then open **Customize** and set:
 - A delivery time several minutes in the future
 
 Save and observe the next 30-second scheduler tick.
+If an automatic build fails, the scheduler retries it once while the delivery
+window is open.
 
 **Stop if:** FreshRSS authentication fails or no article API is configured.
 
