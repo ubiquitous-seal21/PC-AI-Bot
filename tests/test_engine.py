@@ -535,6 +535,39 @@ class EngineSafetyTests(unittest.TestCase):
                 self.e.tick(now)
         self.assertIsNone(self.e.kv_get(attempt_key))
 
+    def test_failed_automatic_briefing_build_is_retried_once(self):
+        account = self.e.create_account("Briefing build retry", "briefing-build-retry-password")
+        self.e.save_briefing_settings({"enabled": True, "deliver_time": "08:00",
+                                       "prep_minutes": 45}, account["id"])
+        now = self.e.datetime.datetime(2025, 1, 6, 7, 30)
+        first_run = self.e.new_run("briefing", "Briefing", auto=1, account_id=account["id"])
+        self.e.update_run(first_run, status="error", detail="The PC did not come up")
+        self.e.sql("UPDATE runs SET created=? WHERE id=?", (now.timestamp(), first_run))
+        self.e.kv_set(self.e.account_key(account["id"], "last_build_attempt"),
+                      now.date().isoformat())
+        with patch.object(self.e, "list_accounts", return_value=[account]), patch.object(
+            self.e, "enqueue_briefing", return_value=2
+        ) as enqueue:
+            self.e.tick(now)
+        enqueue.assert_called_once_with(auto=1, account_id=account["id"])
+
+    def test_automatic_briefing_does_not_retry_after_retry_also_fails(self):
+        account = self.e.create_account("Briefing exhausted", "briefing-exhausted-password")
+        self.e.save_briefing_settings({"enabled": True, "deliver_time": "08:00",
+                                       "prep_minutes": 45}, account["id"])
+        now = self.e.datetime.datetime(2025, 1, 6, 7, 30)
+        for rid in (
+            self.e.new_run("briefing", "Briefing", auto=1, account_id=account["id"]),
+            self.e.new_run("briefing", "Briefing retry", auto=1, account_id=account["id"]),
+        ):
+            self.e.update_run(rid, status="error", detail="The PC did not come up")
+            self.e.sql("UPDATE runs SET created=? WHERE id=?", (now.timestamp(), rid))
+        with patch.object(self.e, "list_accounts", return_value=[account]), patch.object(
+            self.e, "enqueue_briefing"
+        ) as enqueue:
+            self.e.tick(now)
+        enqueue.assert_not_called()
+
     def test_system_status_uses_cached_health_instead_of_network_calls(self):
         with patch.object(self.e, "ollama_up", side_effect=AssertionError("network call")), patch.object(
             self.e, "pc_host_up", side_effect=AssertionError("network call")
