@@ -59,7 +59,37 @@ def ollama(path, body):
         return json.loads(r.read())
 
 
-def run_ollama(payload, cancel):
+def visible_stream_text(text):
+    visible = re.sub(r"(?s)<think>.*?</think>", "", text)
+    if "<think>" in visible:
+        visible = visible.split("<think>", 1)[0]
+    else:
+        marker = "<think>"
+        for size in range(1, len(marker)):
+            if visible.endswith(marker[:size]):
+                visible = visible[:-size]
+                break
+    return visible.strip()
+
+
+def ollama_stream(path, body, cancel, progress):
+    req = urllib.request.Request(OLLAMA_URL + path, data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    raw = ""
+    with local.open(req, timeout=1800) as response:
+        for line in response:
+            if cancel.is_set():
+                break
+            if not line.strip():
+                continue
+            item = json.loads(line)
+            raw += str((item.get("message") or {}).get("content", ""))
+            progress(visible_stream_text(raw))
+    return visible_stream_text(raw)
+
+
+def run_ollama(payload, cancel, progress=None):
     model, images = payload["model"], payload.get("images") or []
     if images:
         # A text-only model ignores pictures and makes something up, so refuse.
@@ -69,8 +99,11 @@ def run_ollama(payload, cancel):
     message = {"role": "user", "content": payload["prompt"]}
     if images:
         message["images"] = images
-    reply = ollama("/api/chat", {"model": model, "messages": [message], "stream": False,
-                                 "options": {"num_ctx": payload.get("num_ctx", 8192), "temperature": 0.3}})
+    request = {"model": model, "messages": [message], "stream": progress is not None,
+               "options": {"num_ctx": payload.get("num_ctx", 8192), "temperature": 0.3}}
+    if progress is not None:
+        return ollama_stream("/api/chat", request, cancel, progress)
+    reply = ollama("/api/chat", request)
     return re.sub(r"(?s)<think>.*?</think>", "", reply["message"]["content"]).strip()
 
 
@@ -79,16 +112,29 @@ HANDLERS = {"dummy": run_dummy, "ollama": run_ollama}
 
 def work(job):
     cancel, outcome = threading.Event(), {}
+    base, lease = f"jobs/{job['id']}/", {"lease": job["lease"]}
+    last_progress = {"at": 0.0, "text": ""}
+
+    def report_progress(text):
+        now = time.monotonic()
+        if not text or text == last_progress["text"] or now - last_progress["at"] < 0.8:
+            return
+        last_progress.update(at=now, text=text)
+        if post(base + "progress", {**lease, "progress": text})[0] == 409:
+            cancel.set()
 
     def target():
         try:
-            outcome["result"] = HANDLERS[job["type"]](job["payload"], cancel)
+            handler = HANDLERS[job["type"]]
+            if job["type"] == "ollama":
+                outcome["result"] = handler(job["payload"], cancel, report_progress)
+            else:
+                outcome["result"] = handler(job["payload"], cancel)
         except Exception as e:
             outcome["error"] = repr(e)
 
     thread = threading.Thread(target=target, daemon=True)
     thread.start()
-    base, lease = f"jobs/{job['id']}/", {"lease": job["lease"]}
     next_beat = time.monotonic() + HEARTBEAT
     while thread.is_alive():
         thread.join(0.2)

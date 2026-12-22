@@ -201,12 +201,23 @@ def get_run(rid, account_id=None):
 def list_runs(kind=None, limit=60, account_id=None):
     cols = "id,kind,title,created,status,detail,emailed"
     if account_id is not None:
+        cleared_through = account_kv_get(account_id, "run_history_cleared_through", 0)
+        visible = "(id>? OR status IN ('queued','running','sending'))"
         if kind:
-            return sql(f"SELECT {cols} FROM runs WHERE kind=? AND account_id=? ORDER BY id DESC LIMIT ?", (kind, account_id, limit))
-        return sql(f"SELECT {cols} FROM runs WHERE account_id=? ORDER BY id DESC LIMIT ?", (account_id, limit))
+            return sql(f"SELECT {cols} FROM runs WHERE kind=? AND account_id=? AND {visible} "
+                       "ORDER BY id DESC LIMIT ?", (kind, account_id, cleared_through, limit))
+        return sql(f"SELECT {cols} FROM runs WHERE account_id=? AND {visible} "
+                   "ORDER BY id DESC LIMIT ?", (account_id, cleared_through, limit))
     if kind:
         return sql(f"SELECT {cols} FROM runs WHERE kind=? ORDER BY id DESC LIMIT ?", (kind, limit))
     return sql(f"SELECT {cols} FROM runs ORDER BY id DESC LIMIT ?", (limit,))
+
+
+def clear_run_history(account_id):
+    if account_id is None:
+        return
+    rows = sql("SELECT COALESCE(MAX(id),0) AS id FROM runs WHERE account_id=?", (account_id,))
+    account_kv_set(account_id, "run_history_cleared_through", rows[0]["id"])
 
 
 def recent_errors(account_id=None, limit=5):
@@ -214,9 +225,18 @@ def recent_errors(account_id=None, limit=5):
     if account_id is None:
         return sql(f"SELECT {cols} FROM runs WHERE status='error' OR detail LIKE 'Email failed:%' "
                    "ORDER BY id DESC LIMIT ?", (limit,))
-    return sql(f"SELECT {cols} FROM runs WHERE account_id=? "
+    cleared_through = account_kv_get(account_id, "recent_errors_cleared_through", 0)
+    return sql(f"SELECT {cols} FROM runs WHERE account_id=? AND id>? "
                "AND (status='error' OR detail LIKE 'Email failed:%') ORDER BY id DESC LIMIT ?",
-               (account_id, limit))
+               (account_id, cleared_through, limit))
+
+
+def clear_recent_errors(account_id):
+    if account_id is None:
+        return
+    rows = sql("SELECT COALESCE(MAX(id),0) AS id FROM runs WHERE account_id=? "
+               "AND (status='error' OR detail LIKE 'Email failed:%')", (account_id,))
+    account_kv_set(account_id, "recent_errors_cleared_through", rows[0]["id"])
 
 
 # ---------- settings, presets, schedules ----------
@@ -549,10 +569,9 @@ def save_schedule(raw, account_id=None):
         use_queue = raw.get("queue", False)
         if not isinstance(use_queue, bool):
             raise ValueError("Queue must be a boolean.")
-        if use_queue and (native_apps or "immich" in services or "immich" in destinations
-                          or any(url.strip() for url in raw_urls) or not run_local_ai):
-            raise ValueError("The PC queue cannot run links, Immich, native app tasks or tasks without "
-                             "local AI yet. Untick 'Run on the PC queue' for this one.")
+        if use_queue and (native_apps or immich_jobs or "immich" in destinations or not run_local_ai):
+            raise ValueError("The PC queue supports links and connected sources, but not app-native tasks, "
+                             "Immich caption delivery, or tasks without local AI. Turn off PC queue for this schedule.")
         services = list(dict.fromkeys(services))
         destinations = list(dict.fromkeys(destinations))
         native_apps = list(dict.fromkeys(native_apps))
@@ -1012,16 +1031,45 @@ def health_loop():
 
 
 # ---------- Ollama ----------
-def chat(prompt, model, images=None, schema=None, num_ctx=8192, messages=None):
+def _visible_stream_text(text):
+    visible = re.sub(r"(?s)<think>.*?</think>", "", text)
+    if "<think>" in visible:
+        visible = visible.split("<think>", 1)[0]
+    else:
+        marker = "<think>"
+        for size in range(1, len(marker)):
+            if visible.endswith(marker[:size]):
+                visible = visible[:-size]
+                break
+    return visible.strip()
+
+
+def chat(prompt, model, images=None, schema=None, num_ctx=8192, messages=None, on_update=None):
     if model.startswith("qwen3") and "vl" not in model and schema:
         prompt = "/no_think\n" + prompt
     msg = {"role": "user", "content": prompt}
     if images:
         msg["images"] = images
-    payload = {"model": model, "messages": messages or [msg], "stream": False,
+    payload = {"model": model, "messages": messages or [msg], "stream": on_update is not None,
                "options": {"num_ctx": num_ctx, "temperature": 0.3}}
     if schema:
         payload["format"] = schema
+    if on_update is not None:
+        response = requests.post(f"{OLLAMA}/api/chat", json=payload, timeout=1800, stream=True)
+        try:
+            response.raise_for_status()
+            raw = ""
+            for line in response.iter_lines(decode_unicode=True):
+                if not line:
+                    continue
+                if isinstance(line, bytes):
+                    line = line.decode("utf-8")
+                item = json.loads(line)
+                raw += str((item.get("message") or {}).get("content", ""))
+                on_update(_visible_stream_text(raw))
+            return _visible_stream_text(raw)
+        finally:
+            response.close()
     r = requests.post(f"{OLLAMA}/api/chat", json=payload, timeout=1800)
     r.raise_for_status()
     out = r.json()["message"]["content"]
@@ -1773,7 +1821,14 @@ def run_task(rid, preset, note, urls, files, email, services=(), destinations=()
             prompt = build_prompt(preset, note, sources)
             model = VISION_MODEL if images or preset.get("vision") else TEXT_MODEL
             if run_local_ai:
-                out = chat(prompt, model, images or None, num_ctx=16384)
+                last_update = 0.0
+                def stream_update(text):
+                    nonlocal last_update
+                    now = time.monotonic()
+                    if now - last_update >= 0.4:
+                        update_run(rid, status="running", detail="Generating response", output=text)
+                        last_update = now
+                out = chat(prompt, model, images or None, num_ctx=16384, on_update=stream_update)
             elif native_results:
                 out = "\n\n".join(f"{result['label']}:\n{result['text']}"
                                   for result in native_results)
@@ -1823,7 +1878,14 @@ def run_chat(rid, messages):
     try:
         prog("Waiting for the PC")
         with pc_job(prog):
-            out = chat("", TEXT_MODEL, num_ctx=16384, messages=messages)
+            last_update = 0.0
+            def stream_update(text):
+                nonlocal last_update
+                now = time.monotonic()
+                if now - last_update >= 0.4:
+                    update_run(rid, status="running", detail="Generating response", output=text)
+                    last_update = now
+            out = chat("", TEXT_MODEL, num_ctx=16384, messages=messages, on_update=stream_update)
         update_run(rid, status="done", detail="", output=out)
     except Exception as e:
         log("chat failed:", repr(e))

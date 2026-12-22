@@ -5,53 +5,132 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Home AI Hub</title>
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--mute:#667085;--line:#e3e6ea;--acc:#0b57d0;--ok:#127a3d;--bad:#b42318}
-@media (prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1c2026;--ink:#e8eaed;--mute:#9aa3ad;--line:#2d333b;--acc:#7ab0ff;--ok:#5fd08a;--bad:#ff8a80}}
+:root{color-scheme:light;--bg:#f4f5f2;--surface:#fff;--surface-soft:#f8f9f7;--ink:#202a29;--muted:#697572;--line:#dce3df;--accent:#176b5b;--accent-soft:#e7f2ee;--good:#24734a;--danger:#a33f35;--shadow:0 1px 2px #172b2412}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#151b19;--surface:#1d2522;--surface-soft:#222c28;--ink:#e8eeeb;--muted:#a0ada7;--line:#34423c;--accent:#7fc4af;--accent-soft:#263a33;--good:#83c89c;--danger:#ff968a;--shadow:none}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,sans-serif}
-header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line);flex-wrap:wrap}
-header h1{font-size:17px;margin:0;flex:1}
-nav{display:flex;gap:4px;flex-wrap:wrap;padding:8px 16px 0}
-nav button{background:none;border:0;padding:8px 12px;border-radius:8px 8px 0 0;color:var(--mute);font:inherit;cursor:pointer}
-nav button.on{background:var(--card);color:var(--ink);font-weight:600;border:1px solid var(--line);border-bottom-color:var(--card)}
-main{padding:0 16px 40px;max-width:980px;margin:0 auto}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:0 12px 12px 12px;padding:16px;margin-top:-1px}
-h2{font-size:16px;margin:0 0 10px}
-label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
-input,textarea,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:14px;min-height:64px;padding:10px 28px;background:var(--surface);border-bottom:1px solid var(--line)}
+header h1{font-size:16px;letter-spacing:-.02em;margin:0;flex:1}
+header h1:before{content:"";display:inline-block;width:10px;height:10px;margin-right:10px;border-radius:3px;background:var(--accent);vertical-align:1px}
+main{display:grid;grid-template-columns:190px minmax(0,1fr);gap:26px;max-width:1560px;margin:0 auto;padding:26px 28px 48px}
+nav{position:sticky;top:90px;align-self:start;display:flex;flex-direction:column;gap:4px}
+nav button{width:100%;padding:10px 12px;text-align:left;background:none;border:0;border-radius:7px;color:var(--muted);font:inherit;cursor:pointer}
+nav button:hover{background:var(--surface-soft);color:var(--ink)}
+nav button.on{background:var(--accent-soft);color:var(--accent);font-weight:650}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 256px;gap:20px;align-items:start;min-width:0}
+.panel,.widget{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.panel{padding:24px}
+h2{font-size:18px;letter-spacing:-.025em;margin:0 0 8px}
+h3{font-size:14px;margin:0 0 6px}
+p{margin:8px 0}
+label{display:block;font-size:13px;color:var(--muted);margin:12px 0 5px}
+input,textarea,select{width:100%;padding:10px 11px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font:inherit}
+input:focus,textarea:focus,select:focus,button:focus-visible,summary:focus-visible{outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:1px}
 textarea{min-height:90px;resize:vertical}
-input[type=checkbox]{width:auto}
-button.btn{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
-@media (prefers-color-scheme:dark){button.btn{color:#0b1220}}
-button.alt{background:none;color:var(--acc);border:1px solid var(--line)}
-button.del{background:none;color:var(--bad);border:1px solid var(--line)}
-button:disabled{opacity:.5;cursor:default}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
-.row>*{flex:1;min-width:130px}
+input[type=checkbox]{width:auto;accent-color:var(--accent)}
+button{font:inherit}
+button.btn{background:var(--accent);color:#fff;border:1px solid var(--accent);border-radius:7px;padding:9px 14px;font-weight:600;cursor:pointer}
+button.alt{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+button.del{background:var(--surface);color:var(--danger);border:1px solid var(--line)}
+button.btn:hover{filter:brightness(.95)}
+button.alt:hover,button.del:hover{background:var(--surface-soft)}
+button:disabled{opacity:.52;cursor:default}
+.row{display:flex;gap:14px;flex-wrap:wrap;align-items:end}
+.row>*{flex:1;min-width:140px}
 .row>.fixed{flex:0 0 auto;min-width:0}
-.card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0}
-.mute{color:var(--mute);font-size:13px}
-.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;border:1px solid var(--line)}
-.ok{color:var(--ok)}.bad{color:var(--bad)}
-iframe{width:100%;height:70vh;border:1px solid var(--line);border-radius:10px;background:#fff}
-pre.out{white-space:pre-wrap;font:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px}
-.days label{display:inline-flex;gap:4px;margin:0 8px 0 0;align-items:center;color:var(--ink)}
-#login{max-width:340px;margin:12vh auto;padding:0 16px}
-#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;display:none;max-width:90vw}
-.hide{display:none}
-
-table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;font-size:14px}
-.workspace{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:12px}
-.side{display:flex;flex-direction:column;gap:10px;padding-top:12px}
-.widget{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
-.chatLog{max-height:55vh;overflow:auto}
-.chatMessage{border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0;white-space:pre-wrap}
-.chatMessage.user{border-left:3px solid var(--acc)}
-.chatMessage.ai{border-left:3px solid var(--ok)}
-.dragHandle{cursor:grab;user-select:none;color:var(--mute);font-size:18px;line-height:1;padding:6px 4px}
+.card{border:1px solid var(--line);border-radius:9px;padding:15px;margin:12px 0;background:var(--surface)}
+.mute{color:var(--muted);font-size:13px}
+.pill{display:inline-flex;align-items:center;min-height:26px;padding:2px 9px;border-radius:99px;font-size:12px;border:1px solid var(--line);white-space:nowrap}
+.ok{color:var(--good)}.bad{color:var(--danger)}
+iframe{width:100%;height:70vh;border:1px solid var(--line);border-radius:8px;background:#fff}
+pre.out{white-space:pre-wrap;font:inherit;background:var(--surface-soft);border:1px solid var(--line);border-radius:8px;padding:12px}
+.days label{display:inline-flex;gap:5px;margin:0 10px 0 0;align-items:center;color:var(--ink)}
+#login{max-width:380px;margin:12vh auto;padding:0 16px}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:10;background:var(--ink);color:var(--surface);padding:10px 16px;border-radius:7px;box-shadow:var(--shadow);display:none;max-width:90vw}
+.hide{display:none!important}
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+table{width:100%;border-collapse:collapse}td,th{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left;font-size:14px;vertical-align:top}
+.side{display:flex;flex-direction:column;gap:12px}
+.widget{padding:16px;min-width:0}
+.widget h2{font-size:14px;margin-bottom:8px}
+.widget #widgetErrors{white-space:pre-wrap;overflow-wrap:anywhere}
+.widget .row{align-items:center;justify-content:space-between}
+.widget .row>*{flex:0 1 auto;min-width:0}
+.widget .row h2{flex:1;margin:0}
+.widget .row button{padding:5px 9px;font-size:12px}
+.widget pre{overflow:auto}
+.chatLog{flex:1;min-height:220px;max-height:calc(100vh - 430px);overflow:auto;padding:4px 0}
+.chatMessage{border:1px solid var(--line);border-radius:9px;padding:12px 14px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.chatMessage.user{margin-left:8%;background:var(--accent-soft);border-color:transparent}
+.chatMessage.ai{margin-right:8%;background:var(--surface-soft)}
+.chat-page:not(.hide){display:flex;flex-direction:column;min-height:calc(100vh - 150px)}
+.chat-page>h2,.chat-page>.section-intro{flex:0 0 auto}
+.composer{position:sticky;bottom:0;z-index:3;border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:12px;background:var(--surface);box-shadow:0 8px 26px #172b2412}
+.composer textarea{background:var(--surface);min-height:56px;height:68px;max-height:160px;padding:10px 12px}
+.composer-toolbar{display:flex;align-items:center;gap:8px;margin-top:8px}
+.composer-toolbar select{width:auto;min-width:120px;padding:8px 10px}
+.composer-toolbar #preset{flex:1;min-width:140px}
+.composer-toolbar .btn{flex:0 0 auto}
+.attach-menu{position:relative;flex:0 0 auto;margin:0}
+.attach-menu>summary{display:grid;place-items:center;width:39px;height:39px;padding:0;border:1px solid var(--line);border-radius:8px;font-size:23px;line-height:1;list-style:none}
+.attach-menu>summary::-webkit-details-marker{display:none}
+.attach-menu>summary:before{content:"+"}
+.attach-menu[open]>summary:before{content:"×"}
+.attachment-popover{position:absolute;bottom:calc(100% + 10px);left:0;z-index:5;width:min(560px,calc(100vw - 42px));max-height:70vh;overflow:auto;padding:16px;border:1px solid var(--line);border-radius:11px;background:var(--surface);box-shadow:0 14px 36px #172b2424}
+.attachment-popover h3{margin-top:14px}
+.attachment-popover .choice-grid{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.attachment-popover textarea{height:auto;min-height:56px}
+.schedule-fields{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:10px;margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-soft)}
+.schedule-fields .days{grid-column:1/-1}
+.schedule-fields label{margin-top:0}
+.chatMessage .progress-output{margin:8px 0 0;padding-top:8px;border-top:1px solid var(--line)}
+.chatMessage .progress-open{margin-top:9px;padding:5px 9px;font-size:12px}
+.dashboard-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+.dashboard-stat{padding:16px;border:1px solid var(--line);border-radius:9px;background:var(--surface-soft)}
+.dashboard-stat span{display:block;color:var(--muted);font-size:12px}
+.dashboard-stat strong{display:block;margin-top:5px;font-size:21px;letter-spacing:-.03em}
+.dashboard-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.dashboard-news{height:340px}
+.dashboard-runs{display:grid;gap:8px}
+.run-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}
+.run-row:last-child{border-bottom:0}
+.run-row>div:first-child{min-width:0}
+.run-row strong,.run-row .mute{display:block;overflow-wrap:anywhere}
+.run-row button{flex:0 0 auto}
+.status-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.status-grid .card{margin:0;padding:12px}
+.integrations-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.integrations-grid .card{margin:0}
+.history-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.history-heading h2{margin:0}
+.clear-history{font-size:13px;padding:7px 10px!important}
+.worker-state{display:flex;align-items:center;gap:9px}
+.worker-dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.worker-dot.online{background:var(--good)}
+.choice-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:4px 16px}
+.choice-grid label,.checkline{display:flex;gap:8px;align-items:flex-start;color:var(--ink);margin:7px 0}
+.choice-grid input,.checkline input{margin-top:5px}
+.source-details,.settings-dropdown,.automation-details{border:1px solid var(--line);border-radius:8px;padding:0 14px;margin:12px 0;background:var(--surface)}
+summary{cursor:pointer;padding:13px 0;font-weight:600}
+.source-details[open],.settings-dropdown[open],.automation-details[open]{padding-bottom:14px}
+.automation-section{padding:22px 0;border-bottom:1px solid var(--line)}
+.automation-section:last-child{border-bottom:0;padding-bottom:0}
+.automation-section>h2{font-size:16px}
+.section-intro{max-width:760px;margin:0 0 14px}
+#t-queue>.row{align-items:stretch}
+#t-queue>.row>.card{margin:12px 0}
+.account-menu{position:relative}
+.account-menu>summary{list-style:none;padding:7px 11px;border:1px solid var(--line);border-radius:7px;font-size:13px}
+.account-menu>summary::-webkit-details-marker{display:none}
+.account-menu>summary:after{content:"⌄";margin-left:10px;color:var(--muted)}
+.account-menu[open]>summary:after{content:"⌃"}
+.account-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:8;width:250px;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--surface);box-shadow:0 12px 30px #15251c22}
+.account-panel select{margin-bottom:8px}
+.dragHandle{cursor:grab;user-select:none;color:var(--muted);font-size:18px;line-height:1;padding:6px 4px}
 .focusCard.dragging{opacity:.45}
-.focusCard.dragOver{outline:2px dashed var(--acc);outline-offset:-2px}
-@media (max-width:850px){.workspace{display:block}.side{display:none}}
+.focusCard.dragOver{outline:2px dashed var(--accent);outline-offset:-2px}
+@media(max-width:1120px){main{grid-template-columns:160px minmax(0,1fr);gap:18px;padding:20px}.workspace{grid-template-columns:minmax(0,1fr)}.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){header{padding:10px 16px}main{display:block;padding:14px 14px 28px;overflow-x:clip}nav{position:static;flex-direction:row;overflow-x:auto;margin:0 0 14px;padding-bottom:4px;gap:2px}nav button{width:auto;flex:0 0 auto;padding:8px 7px;font-size:12px}.workspace{display:block}.panel{padding:18px}.side{grid-template-columns:1fr;margin-top:14px}.account-panel{right:0}.chat-page:not(.hide){min-height:calc(100vh - 145px)}.chatLog{min-height:180px;max-height:calc(100vh - 365px)}.composer{padding:9px}.composer-toolbar{gap:5px}.composer-toolbar select{min-width:92px;max-width:38%;font-size:12px;padding:7px}.composer-toolbar #preset{min-width:90px;max-width:none}.dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-columns{grid-template-columns:1fr}.dashboard-news{height:300px}.status-grid,.integrations-grid{grid-template-columns:1fr}.schedule-fields{grid-template-columns:minmax(0,1fr) 112px}}
 </style>
 </head>
 <body>
@@ -63,14 +142,36 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
 </div>
 
 <div id="app" class="hide">
-<header><h1>Home AI Hub</h1><select id="accountSelect" title="Switch account" style="width:auto"></select><button class="btn alt" id="addAccount">New account</button><span id="pcState" class="pill">PC: ?</span><span id="activityState" class="pill">Idle</span><button class="btn alt" id="logout">Log out</button></header>
+<header><h1>Home AI Hub</h1><span id="pcState" class="pill">PC: ?</span><span id="activityState" class="pill">Idle</span><details class="account-menu" id="accountMenu"><summary id="accountMenuLabel">Account</summary><div class="account-panel"><label for="accountSelect">Switch account</label><select id="accountSelect" title="Switch account"></select><button class="btn alt" id="addAccount">New account</button> <button class="btn del" id="logout">Log out</button></div></details></header>
 <main>
 <nav id="tabs"></nav>
 <div class="workspace"><div id="work">
 
+<section id="t-dashboard" class="panel hide">
+  <h2>Today</h2>
+  <p class="mute section-intro">A live view of the hub, recent work, and the latest news briefing.</p>
+  <div class="dashboard-grid">
+    <div class="dashboard-stat"><span>Hub uptime</span><strong id="dashboardUptime">Starting…</strong></div>
+    <div class="dashboard-stat"><span>PC / model</span><strong id="dashboardPc">Checking…</strong></div>
+    <div class="dashboard-stat"><span>Completed this week</span><strong id="dashboardCompleted">0</strong></div>
+    <div class="dashboard-stat"><span>Connected services</span><strong id="dashboardConnections">0 / 4</strong></div>
+  </div>
+  <div class="dashboard-columns">
+    <div class="card">
+      <div class="row"><h3>Latest briefing</h3><button class="btn alt fixed" id="openBriefing">Briefing</button></div>
+      <p id="dashboardNewsStatus" class="mute">Checking for a recent briefing…</p>
+      <iframe id="dashboardNews" class="dashboard-news hide" sandbox="" title="Latest briefing"></iframe>
+    </div>
+    <div class="card">
+      <div class="row"><h3>Recent accomplishments</h3><button class="btn alt fixed" id="dashboardHistory">All history</button></div>
+      <div id="dashboardRuns" class="dashboard-runs"><p class="mute">Loading recent work…</p></div>
+    </div>
+  </div>
+</section>
+
 <section id="t-briefing" class="panel">
   <h2>Briefing</h2>
-  <p class="mute">The bot reads your FreshRSS articles, merges duplicates, ranks stories by importance, and builds this page. It is emailed automatically at your delivery time (set on Customize).</p>
+  <p class="mute">FreshRSS articles are merged, ranked, and prepared for email delivery. Adjust timing and content in Automations.</p>
   <div class="row"><div class="fixed"><button class="btn" id="buildBtn">Build a briefing now</button></div>
   <div class="fixed"><button class="btn del hide" id="cancelBriefingBtn">Cancel briefing</button></div>
   <div class="fixed"><button class="btn alt" id="sendBtn" disabled>Email this briefing</button></div></div>
@@ -78,195 +179,203 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
   <iframe id="bFrame" sandbox="" class="hide"></iframe>
 </section>
 
-<section id="t-custom" class="panel hide">
-  <h2>Customize the briefing</h2>
-  <div class="row">
-    <div><label>Email to</label><input id="recipients" placeholder="you@example.com (several allowed, comma separated)"></div>
-    <div class="fixed"><button class="btn alt" id="testMail">Send test email</button></div>
-  </div>
-  <div class="row">
-    <div><label>Deliver at</label><input id="deliver" type="time"></div>
-    <div><label>Start preparing (minutes before)</label><input id="prep" type="number" min="10" max="240"></div>
-    <div><label>Look back (hours)</label><input id="look" type="number" min="1" max="72"></div>
-  </div>
-  <div class="row">
-    <div><label>Top stories shown</label><input id="topn" type="number" min="1" max="30"></div>
-    <div><label>Minimum importance (0-10)</label><input id="minimp" type="number" min="0" max="10"></div>
-    <div><label>Max articles read</label><input id="maxitems" type="number" min="20" max="500"></div>
-  </div>
-  <label><input type="checkbox" id="enabled"> Send the briefing every morning</label>
-  <label><input type="checkbox" id="inclRead"> Include articles I already marked as read</label>
-  <h2 style="margin-top:18px">Focus areas</h2>
-  <p class="mute">Beyond "Top stories", each focus gets its own section. Describe it in plain words; the model matches stories to it.</p>
-  <div id="focuses"></div>
-  <p><button class="btn alt" id="addFocus">+ Add a focus</button></p>
-  <p><button class="btn" id="saveCustom">Save</button></p>
-</section>
-
-<section id="t-ask" class="panel hide">
-  <h2>Ask or process anything</h2>
-  <p class="mute">Give it links (articles or videos), files (PDF, text, images), a photo, or just text. Pick what to do with it.</p>
-  <label>What to do</label><select id="preset"></select>
-  <label>Your request or notes</label><textarea id="note" placeholder="e.g. 'vegetarian, 30 minutes' or a question"></textarea>
-  <label>Links (one per line)</label><textarea id="urls" style="min-height:60px"></textarea>
-  <label>Files or photos</label><input type="file" id="files" multiple>
-  <div class="card"><b>Use connected services as sources</b>
-    <p class="mute">Connect services in System. The AI reads Home Assistant states, matching Immich photos, or matching Trilium notes. Nextcloud reads supported files from the folder below.</p>
-    <label><input type="checkbox" name="services" value="homeassistant"> Home Assistant states</label>
-    <label><input type="checkbox" name="services" value="nextcloud"> Nextcloud files</label>
-    <label>Nextcloud source folder (relative to your files root)</label><input id="askNcPath" placeholder="Documents/AI">
-    <label><input type="checkbox" name="services" value="immich"> Immich photos</label>
-    <label><input type="checkbox" name="services" value="trilium"> Trilium notes</label>
-    <hr>
-    <b>Also send the result to</b>
-    <label><input type="checkbox" name="destinations" value="homeassistant"> Home Assistant notification</label>
-    <label><input type="checkbox" name="destinations" value="nextcloud"> Nextcloud Markdown file</label>
-    <label><input type="checkbox" name="destinations" value="immich"> Add captions to matching Immich photos that lack descriptions</label>
-    <label><input type="checkbox" name="destinations" value="trilium"> Trilium note</label>
-  </div>
-  <p><label style="display:inline-flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="emailIt"> Email me the result</label></p>
-  <p><button class="btn" id="askBtn">Run</button></p>
-  <div id="askStatus" class="mute"></div>
-  <pre id="askOut" class="out hide"></pre>
-  <p><button class="btn alt hide" id="copyOut">Copy</button></p>
-</section>
-
-<section id="t-chat" class="panel hide">
-  <h2>Chatbot</h2>
-  <p class="mute">Direct chat runs only when no background task is active.</p>
+<section id="t-work" class="panel chat-page hide">
+  <h2>Ask</h2>
+  <p class="mute section-intro">Ask, run, queue, or schedule from the same conversation.</p>
   <div id="chatLog" class="chatLog"></div>
-  <label for="chatMessage">Message</label>
-  <textarea id="chatMessage" style="min-height:70px" placeholder="Ask a question"></textarea>
-  <p><button class="btn" id="chatSend">Send</button> <button class="btn alt" id="chatClear">Clear</button></p>
-  <div id="chatStatus" class="mute"></div>
+  <div class="composer">
+    <label class="visually-hidden" for="chatMessage">Message</label>
+    <textarea id="chatMessage" placeholder="Message Home AI Hub…"></textarea>
+    <div id="scheduleFields" class="schedule-fields hide">
+      <div><label for="workScheduleName">Task name</label><input id="workScheduleName" placeholder="Weekly meal plan"></div>
+      <div><label for="workScheduleTime">Run at</label><input id="workScheduleTime" type="time" value="08:00"></div>
+      <div class="days"><label>Repeat on</label><div id="workScheduleDays"></div></div>
+      <label class="checkline"><input type="checkbox" id="workSchedulePc" checked>Send each scheduled run to the PC queue</label>
+    </div>
+    <div class="composer-toolbar">
+      <label class="visually-hidden" for="workMode">Mode</label>
+      <select id="workMode" title="How to run this request">
+        <option value="chat">Chat</option><option value="task">Run now</option>
+        <option value="queue">Queue on PC</option><option value="schedule">Schedule</option>
+      </select>
+      <label class="visually-hidden" for="preset">Instructions</label>
+      <select id="preset" title="Instructions"></select>
+      <details class="attach-menu" id="attachMenu">
+        <summary aria-label="Add attachments, sources, and result destinations" title="Add context and destinations"></summary>
+        <div class="attachment-popover">
+          <label for="workUrls">Links (one per line)</label><textarea id="workUrls" placeholder="Paste links to articles, videos, or pages"></textarea>
+          <label for="workFiles">Files and photos</label><input type="file" id="workFiles" multiple>
+          <p class="mute">Connected services are set up in Settings. Queue attachments are limited to 15 MB total.</p>
+          <label class="checkline"><input type="checkbox" id="queueUrgent">Wake the PC as soon as possible for queued work</label>
+          <h3>Use connected services</h3>
+          <div class="choice-grid">
+            <label><input type="checkbox" name="services" value="homeassistant">Home Assistant states</label>
+            <label><input type="checkbox" name="services" value="nextcloud">Nextcloud files</label>
+            <label><input type="checkbox" name="services" value="immich">Immich photos</label>
+            <label><input type="checkbox" name="services" value="trilium">Trilium notes</label>
+          </div>
+          <label for="askNcPath">Nextcloud source folder</label><input id="askNcPath" placeholder="Documents/AI">
+          <h3>Run app-specific AI actions (scheduled/local tasks)</h3>
+          <div class="choice-grid">
+            <label><input type="checkbox" name="sNativeApps" value="homeassistant">Home Assistant conversation agent</label>
+            <label><input type="checkbox" name="sNativeApps" value="nextcloud">Nextcloud Assistant</label>
+            <label><input type="checkbox" name="sNativeApps" value="immich">Immich native jobs</label>
+            <label><input type="checkbox" name="sNativeApps" value="trilium">Trilium MCP tools</label>
+          </div>
+          <div class="choice-grid">
+            <label><input type="checkbox" name="sImmichJobs" value="refresh-faces">Refresh Immich faces</label>
+            <label><input type="checkbox" name="sImmichJobs" value="refresh-metadata">Refresh Immich metadata</label>
+            <label><input type="checkbox" name="sImmichJobs" value="regenerate-thumbnail">Regenerate thumbnails</label>
+            <label><input type="checkbox" name="sImmichJobs" value="transcode-video">Transcode videos</label>
+          </div>
+          <label for="sTriQuery">Trilium search (optional)</label><input id="sTriQuery" placeholder="Words or #label">
+          <label for="sNcPath">Nextcloud folder for scheduled runs</label><input id="sNcPath" placeholder="Documents/AI">
+          <h3>Send the result to</h3>
+          <div class="choice-grid">
+            <label><input type="checkbox" name="destinations" value="homeassistant">Home Assistant notification</label>
+            <label><input type="checkbox" name="destinations" value="nextcloud">Nextcloud Markdown file</label>
+            <label><input type="checkbox" name="destinations" value="immich">Add captions to matching Immich photos</label>
+            <label><input type="checkbox" name="destinations" value="trilium">Trilium note</label>
+          </div>
+          <label class="checkline"><input type="checkbox" id="emailIt">Email me the result</label>
+        </div>
+      </details>
+      <button class="btn" id="chatSend">Send</button>
+      <button class="btn alt" id="chatClear" title="Clear conversation">Clear</button>
+    </div>
+    <div id="chatStatus" class="mute" role="status" aria-live="polite"></div>
+  </div>
 </section>
 
-<section id="t-sched" class="panel hide">
-  <h2>Scheduled tasks</h2>
-  <p class="mute">Scheduled tasks wake the PC and dispatch work to the selected apps' native AI capabilities. You can also ask the hub's local model to process the request and app results. The PC powers down when idle.</p>
-  <div id="schedList"></div>
-  <div class="card"><h2>New scheduled task</h2>
-    <div class="row"><div><label>Name</label><input id="sName" placeholder="Weekly meal plan"></div>
-    <div><label>Preset</label><select id="sPreset"></select></div>
-    <div><label>Time</label><input id="sTime" type="time" value="08:00"></div></div>
-    <label>Days</label><div class="days" id="sDays"></div>
-    <label>Notes or request</label><textarea id="sNote" style="min-height:60px"></textarea>
-    <label>Links (one per line, optional)</label><textarea id="sUrls" style="min-height:50px"></textarea>
-    <div class="card"><b>Service data to process</b>
-      <label><input type="checkbox" name="sServices" value="homeassistant"> Home Assistant current states</label>
-      <label><input type="checkbox" name="sServices" value="nextcloud"> Nextcloud folder</label>
-      <label>Nextcloud source folder (relative to your files root)</label><input id="sNcPath" placeholder="Documents/AI">
-      <label><input type="checkbox" name="sServices" value="immich"> Immich photos matching the request</label>
-      <label><input type="checkbox" name="sServices" value="trilium"> Trilium notes matching the request</label>
-    </div>
-    <div class="card"><b>Run an app's own AI task</b>
-      <label><input type="checkbox" name="sNativeApps" value="homeassistant"> Send the request to the configured Home Assistant conversation agent</label>
-      <label><input type="checkbox" name="sNativeApps" value="nextcloud"> Run the request through Nextcloud Assistant</label>
-      <label><input type="checkbox" name="sNativeApps" value="immich"> Queue Immich's native jobs for matching assets</label>
-      <label><input type="checkbox" name="sNativeApps" value="trilium"> Let the local model use Trilium MCP tools</label>
-      <label><input type="checkbox" name="sImmichJobs" value="refresh-faces"> Immich: refresh faces</label>
-      <label><input type="checkbox" name="sImmichJobs" value="refresh-metadata"> Immich: refresh metadata</label>
-      <label><input type="checkbox" name="sImmichJobs" value="regenerate-thumbnail"> Immich: regenerate thumbnails</label>
-      <label><input type="checkbox" name="sImmichJobs" value="transcode-video"> Immich: transcode videos</label>
-    </div>
-    <div class="card"><b>Also save the AI result to</b>
-      <label><input type="checkbox" name="sDestinations" value="homeassistant"> Home Assistant notification</label>
-      <label><input type="checkbox" name="sDestinations" value="nextcloud"> Nextcloud Markdown file</label>
-      <label><input type="checkbox" name="sDestinations" value="immich"> Add captions to matching Immich photos that lack descriptions</label>
-      <label><input type="checkbox" name="sDestinations" value="trilium"> Trilium note</label>
-    </div>
-    <label><input type="checkbox" id="sRunLocalAI" checked> Also run the hub's local AI model (required for Trilium MCP)</label>
-    <label>Trilium search (words or #label, for the queue)</label><input id="sTriQuery" placeholder="#inbox">
-    <label><input type="checkbox" id="sQueue" checked> Run on the PC queue (shows in the Queue tab)</label>
-    <label><input type="checkbox" id="sEmail" checked> Email the result too</label>
-    <p><button class="btn" id="sAdd">Add</button></p></div>
-</section>
+<section id="t-automations" class="panel hide">
+  <h2>Automations</h2>
+  <p class="mute section-intro">Set up work that runs on a schedule, manage recurring briefings, and see what is waiting for the PC.</p>
+  <section id="t-custom" class="automation-section">
+    <details class="automation-details" id="briefing-settings">
+      <summary>Daily briefing delivery and content</summary>
+      <p class="mute">Choose when the briefing is prepared, where it is sent, and which stories make the cut.</p>
+      <div class="row">
+        <div><label>Email to</label><input id="recipients" placeholder="you@example.com (several allowed, comma separated)"></div>
+        <div class="fixed"><button class="btn alt" id="testMail">Send test email</button></div>
+      </div>
+      <div class="row">
+        <div><label>Deliver at</label><input id="deliver" type="time"></div>
+        <div><label>Start preparing (minutes before)</label><input id="prep" type="number" min="10" max="240"></div>
+        <div><label>Look back (hours)</label><input id="look" type="number" min="1" max="72"></div>
+      </div>
+      <div class="row">
+        <div><label>Top stories shown</label><input id="topn" type="number" min="1" max="30"></div>
+        <div><label>Minimum importance (0-10)</label><input id="minimp" type="number" min="0" max="10"></div>
+        <div><label>Max articles read</label><input id="maxitems" type="number" min="20" max="500"></div>
+      </div>
+      <label class="checkline"><input type="checkbox" id="enabled">Send the briefing every morning</label>
+      <label class="checkline"><input type="checkbox" id="inclRead">Include articles I already marked as read</label>
+      <h3 style="margin-top:18px">Focus areas</h3>
+      <p class="mute">Each focus gets its own section. Describe the topic in plain words.</p>
+      <div id="focuses"></div>
+      <p><button class="btn alt" id="addFocus">Add a focus</button> <button class="btn" id="saveCustom">Save briefing settings</button></p>
+    </details>
+  </section>
 
-<section id="t-queue" class="panel hide">
-  <h2>Queue</h2>
-  <p id="qState" class="mute"></p>
-  <div class="card"><h2>Nightly photo descriptions (Immich)</h2>
-    <p class="mute">At 01:30 the hub looks for new photos without a description. The PC writes them from 02:00 and they are saved to Immich.</p>
-    <label><input type="checkbox" id="qNight"> Run every night</label>
-    <div class="row"><div><label>Include uploads from the last (days)</label><input id="qDays" type="number" min="1" max="3650"></div>
-    <div><label>Most photos per check</label><input id="qMax" type="number" min="1" max="1000"></div></div>
-    <p><button class="btn" id="qSave">Save</button> <button class="btn alt" id="qScan">Check now and run</button></p>
-  </div>
-  <div class="card"><h2>Queue a question</h2>
-    <textarea id="qPrompt" placeholder="A question or a writing task for the PC"></textarea>
-    <label><input type="checkbox" id="qUrgent"> Wake the PC now (otherwise tonight)</label>
-    <p><button class="btn" id="qAsk">Add to queue</button></p>
-  </div>
-  <div class="card"><h2>Nightly bookmark tags (Linkding)</h2>
-    <p class="mute">Adds up to 4 tags to bookmarks that have none, up to 100 a night.</p>
-    <label>Server URL</label><input id="ldUrl" placeholder="http://linkding:9090">
-    <label>API token (Linkding Settings page)</label><input id="ldToken" type="password" autocomplete="new-password">
-    <label><input type="checkbox" id="ldNight"> Run every night</label>
-    <p><button class="btn" id="ldSave">Save</button> <button class="btn alt" id="ldScan">Try 5 now</button></p>
-  </div>
-  <p><button class="btn alt" id="qRunNow">Run everything waiting now</button></p>
-  <table><tbody id="qBody"></tbody></table>
-</section>
+  <section id="t-sched" class="automation-section">
+    <h2>Tasks and runs</h2>
+    <p class="mute section-intro">Recurring plans and PC work live together here. Start any run from Ask; use Open to follow its progress there.</p>
+    <div id="taskList"></div>
+  </section>
 
-<section id="t-presets" class="panel hide">
-  <h2>Presets</h2>
-  <p class="mute">A preset is a saved instruction. Make your own for anything: "explain like I'm new to this", "extract action items", "translate to Spanish".</p>
-  <div id="presetList"></div>
-  <div class="card"><h2 id="pTitle">New preset</h2>
-    <label>Name</label><input id="pName">
-    <label>Instructions for the AI</label><textarea id="pInstr"></textarea>
-    <label><input type="checkbox" id="pVision"> Use the vision model (for photos and videos)</label>
-    <p><button class="btn" id="pSave">Save preset</button> <button class="btn alt" id="pReset">Clear</button></p></div>
+  <section id="t-queue" class="automation-section">
+    <h2>PC worker</h2>
+    <p id="qState" class="mute section-intro"></p>
+    <details class="automation-details">
+      <summary>Nightly maintenance</summary>
+      <div class="integrations-grid">
+        <div class="card"><h3>Immich photo descriptions</h3>
+          <p class="mute">Find new photos without descriptions overnight and write captions back to Immich.</p>
+          <label class="checkline"><input type="checkbox" id="qNight">Run every night</label>
+          <div class="row"><div><label>Look back (days)</label><input id="qDays" type="number" min="1" max="3650"></div>
+          <div><label>Maximum photos per check</label><input id="qMax" type="number" min="1" max="1000"></div></div>
+          <p><button class="btn" id="qSave">Save</button> <button class="btn alt" id="qScan">Check now</button></p>
+        </div>
+        <div class="card"><h3>Linkding bookmark tags</h3>
+          <p class="mute">Add up to four tags to untagged bookmarks, up to 100 each night.</p>
+          <label>Server URL</label><input id="ldUrl" placeholder="http://linkding:9090">
+          <label>API token</label><input id="ldToken" type="password" autocomplete="new-password">
+          <label class="checkline"><input type="checkbox" id="ldNight">Run every night</label>
+          <p><button class="btn" id="ldSave">Save</button> <button class="btn alt" id="ldScan">Try 5 now</button></p>
+        </div>
+      </div>
+    </details>
+    <p><button class="btn alt" id="qRunNow">Run all waiting work now</button></p>
+  </section>
 </section>
 
 <section id="t-hist" class="panel hide">
-  <h2>History</h2>
+  <div class="history-heading"><h2>History</h2><button class="btn alt clear-history" id="clearHistory">Clear history</button></div>
   <table><tbody id="histBody"></tbody></table>
   <div id="histView"></div>
 </section>
 
 <section id="t-sys" class="panel hide">
-  <h2>System</h2>
-  <div id="sysInfo"></div>
-  <h2 style="margin-top:18px">Connect AI data sources and destinations</h2>
-  <p class="mute">Credentials are stored per hub account in the local hub database and never returned to the browser; protect the data directory and backups. Leave a secret blank to keep it. Use Disconnect to remove saved credentials.</p>
-  <div class="card"><h2>Home Assistant</h2>
-    <label>Server URL</label><input id="homeassistantUrl" placeholder="http://homeassistant:8123">
-    <label>Long-lived access token</label><input id="homeassistantToken" type="password" autocomplete="new-password">
-    <label>Conversation agent ID (optional; uses the default agent when blank)</label><input id="homeassistantAgent">
-    <label><input type="checkbox" id="homeassistantClear"> Disconnect and remove saved credentials</label>
-  </div>
-  <div class="card"><h2>Nextcloud</h2>
-    <label>Server URL</label><input id="nextcloudUrl" placeholder="https://cloud.example.com">
-    <label>Username</label><input id="nextcloudUsername" autocomplete="username">
-    <label>App password</label><input id="nextcloudPassword" type="password" autocomplete="new-password">
-    <label>Default source folder (relative to your files root)</label><input id="nextcloudSourceFolder" placeholder="Documents/AI">
-    <label>Result folder (create this folder in Nextcloud first)</label><input id="nextcloudOutputFolder" placeholder="AI Results">
-    <label>Assistant task type</label><input id="nextcloudTaskType" value="core:text2text" placeholder="core:text2text">
-    <label><input type="checkbox" id="nextcloudClear"> Disconnect and remove saved credentials</label>
-  </div>
-  <div class="card"><h2>Immich</h2>
-    <label>Server URL</label><input id="immichUrl" placeholder="http://immich:2283">
-    <label>API key</label><input id="immichKey" type="password" autocomplete="new-password">
-    <label><input type="checkbox" id="immichClear"> Disconnect and remove saved credentials</label>
-  </div>
-  <div class="card"><h2>Trilium Notes</h2>
-    <label>Server URL</label><input id="triliumUrl" placeholder="http://trilium:8080">
-    <label>ETAPI token</label><input id="triliumKey" type="password" autocomplete="new-password">
-    <label>Trilium MCP server URL (from Options → AI/LLM)</label><input id="triliumMcpUrl" placeholder="http://trilium:37740/mcp">
-    <label>Parent note ID for AI results (required only when saving results)</label><input id="triliumParent">
-    <label><input type="checkbox" id="triliumClear"> Disconnect and remove saved credentials</label>
-  </div>
-  <p><button class="btn" id="saveServices">Save local services</button></p>
-  <label><input type="checkbox" id="autoPowerOffDisabled"> Disable automatic power-off for this session</label>
-  <p><button class="btn alt" id="wakeBtn">Wake the PC</button> <button class="btn alt" id="offBtn">Power off the PC</button> <button class="btn" id="pauseBtn">Pause AI</button></p>
-  <p class="mute">The hub only powers off a PC it woke itself, after it has been idle. This switch resets when the hub restarts or next wakes the PC; the buttons override the automatic behavior.</p>
+  <h2>Settings</h2>
+  <p class="mute section-intro">Manage account services, model connections, and how the PC is controlled.</p>
+  <div id="sysInfo" class="status-grid"></div>
+  <details class="settings-dropdown">
+    <summary>Preset library</summary>
+    <p class="mute">Save reusable instructions for conversations, tasks, and scheduled work.</p>
+    <div id="presetList"></div>
+    <div class="card"><h2 id="pTitle">New preset</h2>
+      <label>Name</label><input id="pName">
+      <label>Instructions for the AI</label><textarea id="pInstr"></textarea>
+      <label class="checkline"><input type="checkbox" id="pVision">Use the vision model (for photos and videos)</label>
+      <p><button class="btn" id="pSave">Save preset</button> <button class="btn alt" id="pReset">Clear</button></p>
+    </div>
+  </details>
+  <details class="settings-dropdown">
+    <summary>Connect AI data sources and destinations</summary>
+    <p class="mute">Credentials are stored per hub account in the local hub database and never returned to the browser. Leave a secret blank to keep it; use Disconnect to remove saved credentials.</p>
+    <div class="integrations-grid">
+      <div class="card"><h3>Home Assistant</h3>
+        <label>Server URL</label><input id="homeassistantUrl" placeholder="http://homeassistant:8123">
+        <label>Long-lived access token</label><input id="homeassistantToken" type="password" autocomplete="new-password">
+        <label>Conversation agent ID</label><input id="homeassistantAgent">
+        <label class="checkline"><input type="checkbox" id="homeassistantClear">Disconnect and remove saved credentials</label>
+      </div>
+      <div class="card"><h3>Nextcloud</h3>
+        <label>Server URL</label><input id="nextcloudUrl" placeholder="https://cloud.example.com">
+        <label>Username</label><input id="nextcloudUsername" autocomplete="username">
+        <label>App password</label><input id="nextcloudPassword" type="password" autocomplete="new-password">
+        <label>Default source folder</label><input id="nextcloudSourceFolder" placeholder="Documents/AI">
+        <label>Result folder</label><input id="nextcloudOutputFolder" placeholder="AI Results">
+        <label>Assistant task type</label><input id="nextcloudTaskType" value="core:text2text" placeholder="core:text2text">
+        <label class="checkline"><input type="checkbox" id="nextcloudClear">Disconnect and remove saved credentials</label>
+      </div>
+      <div class="card"><h3>Immich</h3>
+        <label>Server URL</label><input id="immichUrl" placeholder="http://immich:2283">
+        <label>API key</label><input id="immichKey" type="password" autocomplete="new-password">
+        <label class="checkline"><input type="checkbox" id="immichClear">Disconnect and remove saved credentials</label>
+      </div>
+      <div class="card"><h3>Trilium Notes</h3>
+        <label>Server URL</label><input id="triliumUrl" placeholder="http://trilium:8080">
+        <label>ETAPI token</label><input id="triliumKey" type="password" autocomplete="new-password">
+        <label>Trilium MCP server URL</label><input id="triliumMcpUrl" placeholder="http://trilium:37740/mcp">
+        <label>Parent note ID for AI results</label><input id="triliumParent">
+        <label class="checkline"><input type="checkbox" id="triliumClear">Disconnect and remove saved credentials</label>
+      </div>
+    </div>
+    <p><button class="btn" id="saveServices">Save service connections</button></p>
+  </details>
+  <details class="settings-dropdown">
+    <summary>PC power and runtime controls</summary>
+    <label class="checkline"><input type="checkbox" id="autoPowerOffDisabled">Disable automatic power-off for this session</label>
+    <p><button class="btn alt" id="wakeBtn">Wake the PC</button> <button class="btn alt" id="offBtn">Power off the PC</button> <button class="btn" id="pauseBtn">Pause AI</button></p>
+    <p class="mute">The hub only powers off a PC it woke itself, after it has been idle. This switch resets when the hub restarts or next wakes the PC.</p>
+  </details>
 </section>
 </div><aside class="side" id="sideWidgets">
-  <div class="widget"><h2>Activity</h2><div id="widgetActivity" class="mute">Loading...</div></div>
-  <div class="widget"><h2>PC usage</h2><div id="widgetUsage" class="mute">Loading...</div></div>
-  <div class="widget"><h2>Recent errors</h2><div id="widgetErrors" class="mute">None</div></div>
-  <div class="widget"><h2>Console</h2><pre id="widgetConsole" class="out" style="max-height:180px;font-size:12px">Waiting for activity...</pre></div>
+  <div class="widget"><h2>Connected services</h2><div id="widgetConnections" class="mute">Checking…</div></div>
+  <div class="widget"><h2>PC worker</h2><div class="worker-state"><span class="worker-dot" id="workerDot"></span><span id="widgetWorker" class="mute">Checking…</span></div></div>
+  <div class="widget"><h2>Next scheduled</h2><div id="widgetNext" class="mute">No upcoming tasks</div></div>
+  <div class="widget"><div class="row"><h2>Recent errors</h2><button class="btn alt" id="clearErrors" type="button">Clear</button></div><div id="widgetErrors" class="mute">None</div></div>
 </aside></div>
 </main>
 </div>
@@ -274,7 +383,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
 
 <script>
 const $ = s => document.querySelector(s);
-const TABS = [["briefing","Briefing"],["custom","Customize"],["ask","Ask"],["chat","Chatbot"],["sched","Scheduled"],["queue","Queue"],["presets","Presets"],["hist","History"],["sys","System"]];
+const TABS = [["dashboard","Dashboard"],["work","Ask"],["automations","Automations"],["briefing","Briefing"],["hist","History"],["sys","Settings"]];
 const DAYS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 let S=null;
 let accountGeneration=0;
@@ -301,7 +410,7 @@ async function start(){
   fillAccounts();
   const nav=$("#tabs");nav.textContent="";
   TABS.forEach(([id,name],i)=>nav.append(el("button",{textContent:name,id:"tab-"+id,on:{click:()=>openTab(id)}})));
-  fillAll();renderStatus(S);openTab(location.hash.slice(1)||"briefing");
+  fillAll();renderStatus(S);openTab(location.hash.slice(1)||"dashboard");
 }
 
 function fillAccounts(){
@@ -309,12 +418,20 @@ function fillAccounts(){
   select.textContent="";
   (S.accounts||[]).forEach(a=>select.append(el("option",{value:a.id,textContent:a.name})));
   if(S.account)select.value=String(S.account.id);
+  $("#accountMenuLabel").textContent=S.account?.name||"Account";
 }
 function openTab(id){
-  if(!TABS.some(t=>t[0]===id))id="briefing";
+  if(["ask","chat"].includes(id))id="work";
+  if(["custom","sched","queue"].includes(id))id="automations";
+  if(id==="presets")id="sys";
+  if(!TABS.some(t=>t[0]===id))id="dashboard";
   location.hash=id;
   TABS.forEach(([t])=>{$("#t-"+t).classList.toggle("hide",t!==id);$("#tab-"+t).classList.toggle("on",t===id)});
-  if(id==="hist")loadHist();if(id==="queue")loadQueue(true);if(id==="sys")loadSys();if(id==="briefing")loadLatestBriefing();
+  if(id==="dashboard")loadDashboard();
+  if(id==="hist")loadHist();
+  if(id==="automations")loadQueue(true);
+  if(id==="sys")loadSys();
+  if(id==="briefing")loadLatestBriefing();
 }
 function fillAll(){fillCustom();fillPresets();fillSched();fillServices()}
 
@@ -328,7 +445,6 @@ function fillServices(){
     $("#"+name+"Clear").checked=false;
     for(const selector of [`input[name="services"][value="${name}"]`,
       `input[name="destinations"][value="${name}"]`,
-      `input[name="sServices"][value="${name}"]`,`input[name="sDestinations"][value="${name}"]`,
       `input[name="sNativeApps"][value="${name}"]`]){
       document.querySelectorAll(selector).forEach(input=>{input.disabled=!service.configured;input.checked=false});
     }
@@ -348,6 +464,75 @@ function fillServices(){
   $("#askNcPath").value=(S.services||{}).nextcloud?.source_folder||"";
   $("#sNcPath").value=(S.services||{}).nextcloud?.source_folder||"";
 }
+
+function formatUptime(startedAt){
+  if(!startedAt)return "Unknown";
+  const seconds=Math.max(0,Math.floor(Date.now()/1000-startedAt));
+  const days=Math.floor(seconds/86400),hours=Math.floor(seconds%86400/3600),minutes=Math.floor(seconds%3600/60);
+  return days?`${days}d ${hours}h`:`${hours}h ${minutes}m`;
+}
+function renderDashboardStats(s){
+  const status=s.status||{};
+  $("#dashboardUptime").textContent=formatUptime(s.hub_started_at);
+  $("#dashboardPc").textContent=!status.health_checked?"Checking…":status.pc_up?"Online":status.pc_on?"PC on":"Offline";
+  const connected=Object.values(s.services||{}).filter(service=>service.configured).length;
+  $("#dashboardConnections").textContent=`${connected} / 4`;
+  $("#workerDot").classList.toggle("online",!!(s.job_queue||{}).worker_online);
+  $("#widgetWorker").textContent=(s.job_queue||{}).worker_online?"Online and ready":"Waiting for PC worker";
+  const schedules=(s.schedules||[]).filter(schedule=>schedule.enabled!==false);
+  if(!schedules.length){$("#widgetNext").textContent="No scheduled tasks";return}
+  const now=new Date();
+  const upcoming=schedules.map(schedule=>{
+    const [hour,minute]=schedule.time.split(":").map(Number);
+    const dayOffset=Array.from({length:7},(_,i)=>(i+now.getDay()+6)%7)
+      .find(offset=>schedule.days.includes((now.getDay()+offset+6)%7));
+    if(dayOffset===undefined)return null;
+    const date=new Date(now);date.setDate(now.getDate()+dayOffset);date.setHours(hour,minute,0,0);
+    if(date<=now)date.setDate(date.getDate()+7);
+    return {schedule,date};
+  }).filter(Boolean).sort((a,b)=>a.date-b.date)[0];
+  if(!upcoming){$("#widgetNext").textContent="No upcoming tasks";return}
+  $("#widgetNext").textContent=`${upcoming.schedule.name} · ${upcoming.date.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"})} ${upcoming.schedule.time}`;
+}
+async function loadDashboard(){
+  const generation=accountGeneration;
+  try{
+    const [runs,queue]=await Promise.all([api("GET","/api/runs"),api("GET","/api/jobs")]);
+    if(generation!==accountGeneration)return;
+    const cutoff=Date.now()/1000-7*86400;
+    const finishedRuns=runs.filter(run=>run.status==="done"&&run.kind!=="briefing")
+      .map(run=>({...run,source:"run",completed:run.created}));
+    const finishedJobs=queue.jobs.filter(job=>job.status==="done")
+      .map(job=>({...job,source:"queue",completed:job.finished||job.created}));
+    $("#dashboardCompleted").textContent=finishedRuns.filter(run=>run.completed>=cutoff).length
+      +finishedJobs.filter(job=>job.completed>=cutoff).length;
+    const completed=[...finishedRuns,...finishedJobs].sort((a,b)=>b.completed-a.completed).slice(0,5);
+    const recent=$("#dashboardRuns");recent.textContent="";
+    if(!completed.length)recent.append(el("p",{class:"mute",textContent:"Completed tasks and conversations will appear here."}));
+    completed.forEach(run=>{
+      recent.append(el("div",{class:"run-row"},
+        el("div",{},el("strong",{textContent:run.title}),el("span",{class:"mute",textContent:new Date(run.completed*1000).toLocaleString()})),
+        el("button",{class:"btn alt",textContent:"Open",on:{click:()=>run.source==="queue"?openQueuedJob(run.id):openRunInAsk(run.id)}})));
+    });
+    const briefings=await api("GET","/api/runs?kind=briefing");
+    if(generation!==accountGeneration)return;
+    const briefing=briefings.find(run=>["ready","sent","running","queued","sending"].includes(run.status));
+    if(!briefing){
+      $("#dashboardNews").classList.add("hide");
+      $("#dashboardNewsStatus").textContent="No briefing yet. Build one from Briefing when news is ready.";
+      return;
+    }
+    const full=await api("GET","/api/runs/"+briefing.id);
+    if(generation!==accountGeneration)return;
+    $("#dashboardNewsStatus").textContent=full.title+" · "+(full.detail||full.status);
+    if(full.output){$("#dashboardNews").srcdoc=full.output;$("#dashboardNews").classList.remove("hide")}
+    else $("#dashboardNews").classList.add("hide");
+  }catch(error){
+    if(generation===accountGeneration)$("#dashboardRuns").textContent="Could not load dashboard activity: "+error.message;
+  }
+}
+$("#openBriefing").onclick=()=>openTab("briefing");
+$("#dashboardHistory").onclick=()=>openTab("hist");
 
 // ----- briefing tab -----
 let bPoll=null;
@@ -432,10 +617,12 @@ $("#saveCustom").onclick=async()=>{
 };
 $("#testMail").onclick=async()=>{try{await api("PUT","/api/general",{recipients:$("#recipients").value});await api("POST","/api/email/test",{});toast("Test email sent")}catch(e){toast(e.message)}};
 
-// ----- ask tab -----
-let askPoll=null;
+// ----- workbench presets -----
 function fillPresets(){
-  for(const sel of [$("#preset"),$("#sPreset")]){const keep=sel.value;sel.textContent="";S.presets.forEach(p=>sel.append(el("option",{value:p.id,textContent:p.name})));if(keep)sel.value=keep}
+  const sel=$("#preset"),keep=sel.value;
+  sel.textContent="";
+  S.presets.forEach(p=>sel.append(el("option",{value:p.id,textContent:p.name})));
+  sel.value=S.presets.some(p=>p.id===keep)?keep:(S.presets.some(p=>p.id==="ask")?"ask":S.presets[0]?.id||"");
   const list=$("#presetList");list.textContent="";
   S.presets.forEach(p=>{
     const edit=el("button",{class:"btn alt",textContent:"Edit",on:{click:()=>editPreset(p)}});
@@ -453,27 +640,6 @@ let editingPreset=null;
 function editPreset(p){editingPreset=p?p.id:null;$("#pTitle").textContent=p?"Edit preset":"New preset";$("#pName").value=p?p.name:"";$("#pInstr").value=p?p.instruction:"";$("#pVision").checked=p?p.vision:false;$("#pName").focus()}
 $("#pReset").onclick=()=>editPreset(null);
 $("#pSave").onclick=async()=>{try{await api("POST","/api/presets",{id:editingPreset,name:$("#pName").value,instruction:$("#pInstr").value,vision:$("#pVision").checked});S=await api("GET","/api/state");editPreset(null);fillAll();toast("Preset saved")}catch(e){toast(e.message)}};
-$("#askBtn").onclick=async()=>{
-  const fd=new FormData();fd.append("preset_id",$("#preset").value);fd.append("note",$("#note").value);fd.append("urls",$("#urls").value);fd.append("email",$("#emailIt").checked?"1":"0");
-  document.querySelectorAll('input[name="services"]:checked').forEach(input=>fd.append("services",input.value));
-  document.querySelectorAll('input[name="destinations"]:checked').forEach(input=>fd.append("destinations",input.value));
-  fd.append("nextcloud_path",$("#askNcPath").value);
-  for(const f of $("#files").files)fd.append("files",f);
-  $("#askOut").classList.add("hide");$("#copyOut").classList.add("hide");
-  try{const j=await api("POST","/api/task",undefined,fd);pollAsk(j.id)}catch(e){toast(e.message)}
-};
-async function pollAsk(id){
-  clearTimeout(askPoll);
-  const generation=accountGeneration;
-  try{
-    const r=await api("GET","/api/runs/"+id);
-    if(generation!==accountGeneration)return;
-    if(r.status==="done"){$("#askStatus").textContent=r.detail||"Done";$("#askOut").textContent=r.output;$("#askOut").classList.remove("hide");$("#copyOut").classList.remove("hide");return}
-    if(r.status==="error"){$("#askStatus").textContent="Failed: "+r.detail;return}
-    $("#askStatus").textContent=(r.detail||"Queued")+"...";askPoll=setTimeout(()=>pollAsk(id),2500);
-  }catch(e){if(generation===accountGeneration)$("#askStatus").textContent="Failed: "+e.message}
-}
-$("#copyOut").onclick=()=>navigator.clipboard.writeText($("#askOut").textContent).then(()=>toast("Copied")).catch(e=>toast(e.message));
 
 $("#saveServices").onclick=async()=>{
   const services={};
@@ -497,12 +663,35 @@ $("#saveServices").onclick=async()=>{
   }catch(e){toast(e.message)}
 };
 
-// ----- direct chatbot (exclusive of background work) -----
+// ----- unified conversation and task composer -----
 let chatPoll = null;
 let chatRunId = null;
 let chatGeneration = 0;
+let chatRunSource = "run";
+let chatProgressBubble = null;
 function chatMessage(role,text){
-  $("#chatLog").append(el("div",{class:"chatMessage "+role,textContent:text}));
+  const message=el("div",{class:"chatMessage "+role,textContent:text});
+  message.dataset.role=role;message.dataset.content=text;
+  $("#chatLog").append(message);
+  $("#chatLog").scrollTop=$("#chatLog").scrollHeight;
+  return message;
+}
+function makeProgressBubble(runId,source){
+  const message=el("div",{class:"chatMessage ai"});
+  message.dataset.role="assistant";message.dataset.liveRun=String(runId);
+  const status=el("span",{class:"progress-status",textContent:"Waiting for work status…"});
+  const output=el("pre",{class:"progress-output out hide"});
+  const open=el("button",{class:"btn alt progress-open",textContent:"Open in Ask",on:{click:()=>source==="queue"?openQueuedJob(runId):openRunFromHistory(runId)}});
+  message.append(status,output,open);$("#chatLog").append(message);
+  $("#chatLog").scrollTop=$("#chatLog").scrollHeight;
+  return message;
+}
+function updateProgressBubble(message,status,output){
+  if(!message)return;
+  message.querySelector(".progress-status").textContent=status;
+  const result=message.querySelector(".progress-output");
+  if(output){result.textContent=output;result.classList.remove("hide")}
+  else{result.textContent="";result.classList.add("hide")}
   $("#chatLog").scrollTop=$("#chatLog").scrollHeight;
 }
 async function pollChat(){
@@ -510,28 +699,41 @@ async function pollChat(){
   const runId=chatRunId;
   clearTimeout(chatPoll);
   try{
-    const r=await api("GET","/api/runs/"+runId);
+    let r;
+    if(chatRunSource==="queue"){
+      const jobs=await api("GET","/api/jobs");
+      r=jobs.jobs.find(job=>String(job.id)===String(runId));
+      if(!r)throw new Error("The queued task is no longer available.");
+      const result=r.result?JSON.parse(r.result):"";
+      r={status:r.status,detail:r.error||"",progress:r.progress||"",
+        output:typeof result==="string"?result:JSON.stringify(result||"")};
+    }else r=await api("GET","/api/runs/"+runId);
     if(chatRunId!==runId)return;
-    if(r.status==="done"){
-      chatMessage("ai",r.output||"(empty)");
-      $("#chatStatus").textContent="Done";
+    if(["done","ready","sent"].includes(r.status)){
+      updateProgressBubble(chatProgressBubble,"Complete",r.output||r.detail||"(empty)");
+      if(r.output)chatProgressBubble.dataset.content=r.output;
+      $("#chatStatus").textContent="Complete";
       $("#chatSend").disabled=false;
       $("#chatClear").disabled=false;
       chatRunId=null;
       return;
     }
-    if(r.status==="error"){
+    if(["error","failed","cancelled"].includes(r.status)){
       $("#chatStatus").textContent="Failed: "+r.detail;
+      updateProgressBubble(chatProgressBubble,"Failed",r.detail||"The task did not complete.");
       $("#chatSend").disabled=false;
       $("#chatClear").disabled=false;
       chatRunId=null;
       return;
     }
-    $("#chatStatus").textContent=(r.detail||"Working")+"...";
+    const status=r.status==="running"?(r.progress?"Generating response on the PC…":"Working on the PC…"):"Waiting for the PC…";
+    updateProgressBubble(chatProgressBubble,status,r.progress||r.output);
+    $("#chatStatus").textContent=status;
     chatPoll=setTimeout(pollChat,2500);
   }catch(e){
     if(chatRunId!==runId)return;
     $("#chatStatus").textContent="Failed: "+e.message;
+    updateProgressBubble(chatProgressBubble,"Could not refresh progress",e.message);
     $("#chatSend").disabled=false;
     $("#chatClear").disabled=false;
     chatRunId=null;
@@ -541,24 +743,103 @@ $("#chatSend").onclick=async()=>{
   const message=$("#chatMessage").value.trim();
   if(!message)return;
   const generation=chatGeneration;
+  const mode=$("#workMode").value;
+  const history=[...$("#chatLog").children].filter(m=>m.dataset.content&&m.dataset.role)
+    .map(m=>({role:m.dataset.role,content:m.dataset.content}));
+  const services=[...document.querySelectorAll('input[name="services"]:checked')].map(i=>i.value);
+  const destinations=[...document.querySelectorAll('input[name="destinations"]:checked')].map(i=>i.value);
+  const nativeApps=[...document.querySelectorAll('input[name="sNativeApps"]:checked')].map(i=>i.value);
+  const immichJobs=[...document.querySelectorAll('input[name="sImmichJobs"]:checked')].map(i=>i.value);
+  const urls=$("#workUrls").value;
+  const files=[...$("#workFiles").files];
+  const useTask=mode==="task"||mode==="queue"||$("#preset").value!=="ask"||Boolean(urls.trim())||files.length>0
+    ||services.length>0||destinations.length>0||nativeApps.length>0||immichJobs.length>0||$("#emailIt").checked;
   $("#chatSend").disabled=true;
   try{
-    const history=[...$("#chatLog").children].map(m=>({
-      role:m.classList.contains("user")?"user":"assistant",content:m.textContent
-    }));
-    const j=await api("POST","/api/chat",{message,history});
+    if(mode==="schedule"){
+      if(files.length)throw new Error("File attachments cannot be repeated by a scheduled task. Use a link or connected service instead.");
+      const schedule=await api("POST","/api/schedules",{
+        name:$("#workScheduleName").value||message.split("\n")[0].slice(0,80),
+        preset_id:$("#preset").value,time:$("#workScheduleTime").value,
+        days:[...$("#workScheduleDays").querySelectorAll("input:checked")].map(i=>+i.value),
+        note:message,urls:urls.split("\n"),email:$("#emailIt").checked,
+        queue:$("#workSchedulePc").checked,trilium_query:$("#sTriQuery").value,
+        run_local_ai:true,services,destinations,native_apps:nativeApps,
+        immich_jobs:immichJobs,nextcloud_path:$("#sNcPath").value
+      });
+      if(generation!==chatGeneration)return;
+      S=await api("GET","/api/state");fillSched();renderStatus(S);
+      chatMessage("user",message);
+      chatMessage("ai",`Scheduled “${schedule.schedule.name}” for ${schedule.schedule.days.map(d=>DAYS[d]).join(", ")} at ${schedule.schedule.time}.`);
+      $("#chatMessage").value="";clearComposerAttachments();$("#chatStatus").textContent="Scheduled";
+      $("#chatSend").disabled=false;$("#workMode").value="chat";updateComposerMode();
+      return;
+    }
+    let j;
+    if(mode==="queue"){
+      const fd=buildTaskForm(message,urls,files,services,destinations,nativeApps,immichJobs);
+      fd.append("urgent",$("#queueUrgent").checked?"1":"0");
+      j=await api("POST","/api/jobs",undefined,fd);
+      chatRunSource="queue";
+    }else if(useTask){
+      const context=mode==="chat"&&history.length
+        ?history.map(m=>(m.role==="user"?"User: ":"Assistant: ")+m.content).join("\n\n")+"\n\nUser: "+message
+        :message;
+      const fd=buildTaskForm(context,urls,files,services,destinations,nativeApps,immichJobs);
+      j=await api("POST","/api/task",undefined,fd);
+      chatRunSource="run";
+    }else{
+      j=await api("POST","/api/chat",{message,history});
+      chatRunSource="run";
+    }
     if(generation!==chatGeneration)return;
-    chatMessage("user",message);$("#chatMessage").value="";
+    chatMessage("user",message);
+    $("#chatMessage").value="";clearComposerAttachments();
     chatRunId=j.id;
+    chatProgressBubble=makeProgressBubble(j.id,chatRunSource);
     $("#chatClear").disabled=true;
-    $("#chatStatus").textContent="Queued...";
+    $("#chatStatus").textContent=chatRunSource==="queue"?"Added to the PC queue…":"Waiting for work…";
+    $("#attachMenu").open=false;
     pollChat();
   }catch(e){if(generation===chatGeneration){$("#chatSend").disabled=false;toast(e.message)}}
 };
+function buildTaskForm(note,urls,files,services,destinations,nativeApps,immichJobs){
+  const fd=new FormData();
+  fd.append("preset_id",$("#preset").value);fd.append("note",note);fd.append("urls",urls);
+  fd.append("email",$("#emailIt").checked?"1":"0");fd.append("nextcloud_path",$("#askNcPath").value);
+  fd.append("trilium_query",$("#sTriQuery").value);
+  fd.append("run_local_ai","1");
+  services.forEach(value=>fd.append("services",value));
+  destinations.forEach(value=>fd.append("destinations",value));
+  nativeApps.forEach(value=>fd.append("native_apps",value));
+  immichJobs.forEach(value=>fd.append("immich_jobs",value));
+  files.forEach(file=>fd.append("files",file));
+  return fd;
+}
+function clearComposerAttachments(){
+  $("#workUrls").value="";$("#workFiles").value="";$("#emailIt").checked=false;
+  $("#queueUrgent").checked=false;
+  document.querySelectorAll('input[name="services"],input[name="destinations"],input[name="sNativeApps"],input[name="sImmichJobs"]').forEach(i=>i.checked=false);
+}
+function updateComposerMode(){
+  const mode=$("#workMode").value;
+  $("#scheduleFields").classList.toggle("hide",mode!=="schedule");
+  $("#chatMessage").placeholder=mode==="chat"?"Message Home AI Hub…":mode==="schedule"?"Describe the recurring task…":"Describe what you want the AI to do…";
+  $("#chatSend").textContent=mode==="queue"?"Queue":mode==="schedule"?"Schedule":"Send";
+}
+$("#workMode").onchange=updateComposerMode;
+$("#chatMessage").addEventListener("keydown",e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==="Enter")$("#chatSend").click();
+});
+$("#attachMenu").addEventListener("mouseenter",()=>{$("#attachMenu").open=true});
+$("#attachMenu").addEventListener("mouseleave",e=>{
+  if(!$("#attachMenu").contains(e.relatedTarget)&&!$("#attachMenu").matches(":focus-within"))$("#attachMenu").open=false;
+});
 function clearChat(){
   chatGeneration++;
   clearTimeout(chatPoll);
   chatRunId=null;
+  chatProgressBubble=null;
   $("#chatLog").textContent="";
   $("#chatStatus").textContent="";
   $("#chatMessage").value="";
@@ -567,20 +848,15 @@ function clearChat(){
 }
 $("#chatClear").onclick=clearChat;
 function clearAsk(){
-  clearTimeout(askPoll);
-  $("#note").value="";$("#urls").value="";$("#files").value="";$("#emailIt").checked=false;
-  document.querySelectorAll('input[name="services"]').forEach(input=>input.checked=false);
-  document.querySelectorAll('input[name="destinations"]').forEach(input=>input.checked=false);
-  $("#askStatus").textContent="";$("#askOut").textContent="";
-  $("#askOut").classList.add("hide");$("#copyOut").classList.add("hide");
+  clearComposerAttachments();
+  $("#workMode").value="chat";$("#preset").value="ask";
+  $("#chatMessage").value="";
+  $("#workScheduleName").value="";$("#workScheduleTime").value="08:00";
+  $("#workSchedulePc").checked=true;
+  updateComposerMode();
 }
 function clearScheduleDraft(){
-  $("#sName").value="";$("#sNote").value="";$("#sUrls").value="";$("#sTime").value="08:00";
-  $("#sEmail").checked=true;
-  $("#sRunLocalAI").checked=true;$("#sQueue").checked=true;$("#sTriQuery").value="";
-  $("#sNcPath").value=(S?.services||{}).nextcloud?.source_folder||"";
-  document.querySelectorAll('input[name="sServices"],input[name="sDestinations"],input[name="sNativeApps"],input[name="sImmichJobs"]').forEach(i=>i.checked=false);
-  $("#sDays").querySelectorAll("input").forEach(i=>i.checked=true);
+  $("#workScheduleDays").querySelectorAll("input").forEach(i=>i.checked=true);
 }
 function clearAccountDrafts(){
   accountGeneration++;
@@ -588,40 +864,55 @@ function clearAccountDrafts(){
   clearTimeout(bPoll);currentBriefing=null;
   $("#bFrame").classList.add("hide");$("#bStatus").textContent="";
   $("#buildBtn").disabled=false;$("#cancelBriefingBtn").classList.add("hide");$("#sendBtn").disabled=true;
-  $("#qBody").textContent="";$("#qPrompt").value="";
+  $("#taskList").textContent="";
   $("#histBody").textContent="";$("#histView").textContent="";$("#sysInfo").textContent="";
 }
 
 // ----- scheduled tab -----
 function fillSched(){
-  const dbox=$("#sDays");if(!dbox.children.length)DAYS.forEach((d,i)=>dbox.append(el("label",{},el("input",{type:"checkbox",value:i,checked:true}),d)));
-  const list=$("#schedList");list.textContent="";
-  if(!S.schedules.length)list.append(el("p",{class:"mute",textContent:"Nothing scheduled yet."}));
-  S.schedules.forEach(s=>{const p=S.presets.find(x=>x.id===s.preset_id);
-    const sources=(s.services||[]).join(", ")||"no connected sources";
-    const native=(s.native_apps||[]).join(", ");
-    const outputs=(s.destinations||[]).join(", ");
-    const details=(p?p.name:"(missing preset)")+" · "+s.days.map(d=>DAYS[d]).join(" ")+" at "+s.time+" · sources: "+sources+(native?" · native app tasks: "+native:"")+(s.run_local_ai===false?" · local AI off":" · local AI on")+(outputs?" · also saves to: "+outputs:"")+(s.email===false?"":" · emailed")+(s.queue?" · PC queue":"");
-    const now=s.queue?el("button",{class:"btn alt",textContent:"Run now",on:{click:async()=>{try{await api("POST","/api/jobs/schedule/"+s.id,{});toast("Added to the queue")}catch(e){toast(e.message)}}}}):"";
-    list.append(el("div",{class:"card"},el("b",{textContent:s.name}),el("div",{class:"mute",textContent:details}),el("p",{},now," ",el("button",{class:"btn del",textContent:"Remove",on:{click:async()=>{try{await api("DELETE","/api/schedules/"+s.id);S=await api("GET","/api/state");fillSched()}catch(e){toast(e.message)}}}}))))});
+  const dbox=$("#workScheduleDays");
+  if(!dbox.children.length)DAYS.forEach((day,index)=>dbox.append(el("label",{},el("input",{type:"checkbox",value:index,checked:true}),day)));
 }
-$("#sAdd").onclick=async()=>{
-  try{
-    await api("POST","/api/schedules",{
-      name:$("#sName").value,preset_id:$("#sPreset").value,time:$("#sTime").value,
-      days:[...$("#sDays").querySelectorAll("input:checked")].map(i=>+i.value),
-      note:$("#sNote").value,urls:$("#sUrls").value.split("\n"),
-      email:$("#sEmail").checked,queue:$("#sQueue").checked,trilium_query:$("#sTriQuery").value,
-      run_local_ai:$("#sRunLocalAI").checked,
-      services:[...document.querySelectorAll('input[name="sServices"]:checked')].map(i=>i.value),
-      destinations:[...document.querySelectorAll('input[name="sDestinations"]:checked')].map(i=>i.value),
-      native_apps:[...document.querySelectorAll('input[name="sNativeApps"]:checked')].map(i=>i.value),
-      immich_jobs:[...document.querySelectorAll('input[name="sImmichJobs"]:checked')].map(i=>i.value),
-      nextcloud_path:$("#sNcPath").value
-    });
-    S=await api("GET","/api/state");fillSched();clearScheduleDraft();toast("Scheduled");
-  }catch(e){toast(e.message)}
-};
+async function removeSchedule(id){
+  try{await api("DELETE","/api/schedules/"+id);S=await api("GET","/api/state");fillSched();loadQueue();renderStatus(S)}
+  catch(error){toast(error.message)}
+}
+function renderTaskList(jobs=[]){
+  const list=$("#taskList");list.textContent="";
+  const schedules=(S?.schedules||[]);
+  if(!schedules.length&&!jobs.length){list.append(el("p",{class:"mute",textContent:"No scheduled tasks or PC jobs yet. Start from the Ask composer."}));return}
+  schedules.forEach(schedule=>{
+    const preset=S.presets.find(item=>item.id===schedule.preset_id);
+    const details=[
+      (preset?.name||"Instruction preset"),
+      `${schedule.days.map(day=>DAYS[day]).join(", ")} at ${schedule.time}`,
+      (schedule.services||[]).length?"Sources: "+schedule.services.join(", "):"",
+      schedule.queue?"Runs on the PC queue":"Runs on the hub",
+      schedule.enabled===false?"Paused":"Active"
+    ].filter(Boolean).join(" · ");
+    const actions=el("div",{class:"fixed"},el("span",{class:"pill",textContent:"Recurring"}),
+      schedule.queue?el("button",{class:"btn alt",textContent:"Run now",on:{click:async()=>{
+        try{const j=await api("POST","/api/jobs/schedule/"+schedule.id,{});toast("Added to the PC queue");await loadQueue();openQueuedJob(j.id)}
+        catch(error){toast(error.message)}
+      }}}):"",
+      el("button",{class:"btn del",textContent:"Remove",on:{click:()=>removeSchedule(schedule.id)}}));
+    list.append(el("div",{class:"run-row"},el("div",{},el("strong",{textContent:schedule.name}),
+      el("span",{class:"mute",textContent:details})),actions));
+  });
+  jobs.forEach(job=>{
+    let output="";
+    try{const parsed=job.result?JSON.parse(job.result):null;output=typeof parsed==="string"?parsed:JSON.stringify(parsed||"")}
+    catch{output=job.result||""}
+    const detail=job.error||job.progress||output||(job.status==="running"?"PC is processing this task":job.urgent?"Wake requested":"Waiting for the PC");
+    const actions=el("div",{class:"fixed"},
+      el("span",{class:"pill "+(job.status==="failed"?"bad":job.status==="done"?"ok":""),textContent:"PC · "+job.status}),
+      el("button",{class:"btn alt",textContent:"Open",on:{click:()=>openQueuedJob(job.id)}}));
+    if(job.status==="failed")actions.append(el("button",{class:"btn alt",textContent:"Retry",on:{click:async()=>{try{await api("POST","/api/jobs/"+job.id+"/retry",{});loadQueue()}catch(error){toast(error.message)}}}}));
+    if(job.status!=="running")actions.append(el("button",{class:"btn del",textContent:"Remove",on:{click:async()=>{try{await api("DELETE","/api/jobs/"+job.id);loadQueue()}catch(error){toast(error.message)}}}}));
+    list.append(el("div",{class:"run-row"},el("div",{},el("strong",{textContent:job.title||"PC job"}),
+      el("span",{class:"mute",textContent:detail})),actions));
+  });
+}
 
 // ----- queue tab -----
 async function loadQueue(fillForm){
@@ -629,31 +920,19 @@ async function loadQueue(fillForm){
   let d;
   try{d=await api("GET","/api/jobs");if(generation!==accountGeneration)return}
   catch(e){if(generation===accountGeneration)$("#qState").textContent="Could not load the queue: "+e.message;return}
-  $("#qState").textContent=!d.enabled?"Add QUEUE_TOKEN to .env and restart the hub, or the PC worker cannot connect."
-    :d.worker_seen?"PC worker last checked in "+new Date(d.worker_seen*1000).toLocaleString():"The PC worker has not checked in since the hub started.";
+  $("#qState").textContent=!d.enabled?"PC queue is disabled. Add QUEUE_TOKEN to .env and restart the hub."
+    :d.worker_seen?"Worker checked in "+new Date(d.worker_seen*1000).toLocaleString():"Waiting for the PC worker to check in.";
   if(fillForm){$("#qNight").checked=d.night.enabled;$("#qDays").value=d.night.days;$("#qMax").value=d.night.max;$("#ldUrl").value=d.linkding.url;$("#ldNight").checked=d.linkding.enabled;$("#ldToken").value="";$("#ldToken").placeholder=d.linkding.configured?"Saved; blank keeps it":""}
-  const body=$("#qBody");body.textContent="";
-  if(!d.jobs.length)body.append(el("tr",{},el("td",{class:"mute",textContent:"The queue is empty."})));
-  d.jobs.forEach(j=>{
-    let note=j.error||"";
-    if(j.status==="done"&&j.result){const r=JSON.parse(j.result);note=typeof r==="string"?r:JSON.stringify(r)}
-    const act=(label,method,path)=>el("button",{class:"btn alt",textContent:label,on:{click:async()=>{try{await api(method,path,method==="DELETE"?undefined:{});loadQueue()}catch(e){toast(e.message)}}}});
-    const buttons=el("td",{});
-    if(j.status==="failed")buttons.append(act("Retry","POST","/api/jobs/"+j.id+"/retry")," ");
-    if(j.status!=="running")buttons.append(act("Delete","DELETE","/api/jobs/"+j.id));
-    body.append(el("tr",{},el("td",{},el("b",{textContent:j.title||"Job "+j.id}),el("div",{class:"mute",textContent:note,style:"white-space:pre-wrap"})),
-      el("td",{class:j.status==="failed"?"bad":j.status==="done"?"ok":"",textContent:j.status+(j.status==="queued"?(j.urgent?" (now)":" (tonight)"):"")}),buttons));
-  });
+  renderTaskList(d.jobs);
 }
 const nightForm=()=>api("PUT","/api/jobs/night",{enabled:$("#qNight").checked,days:$("#qDays").value,max:$("#qMax").value});
 $("#qSave").onclick=async()=>{try{await nightForm();toast("Saved");loadQueue(true)}catch(e){toast(e.message)}};
 $("#qScan").onclick=async()=>{try{await nightForm();const j=await api("POST","/api/jobs/scan",{});toast(j.added+" photos added");loadQueue(true)}catch(e){toast(e.message)}};
-$("#qAsk").onclick=async()=>{try{await api("POST","/api/jobs",{prompt:$("#qPrompt").value,urgent:$("#qUrgent").checked});$("#qPrompt").value="";loadQueue()}catch(e){toast(e.message)}};
 const linkdingForm=()=>api("PUT","/api/jobs/linkding",{url:$("#ldUrl").value,token:$("#ldToken").value,enabled:$("#ldNight").checked});
 $("#ldSave").onclick=async()=>{try{await linkdingForm();toast("Saved");loadQueue(true)}catch(e){toast(e.message)}};
 $("#ldScan").onclick=async()=>{try{await linkdingForm();const j=await api("POST","/api/jobs/linkding/scan",{});toast(j.added+" bookmarks added");loadQueue(true)}catch(e){toast(e.message)}};
 $("#qRunNow").onclick=async()=>{try{await api("POST","/api/jobs/run-now",{});loadQueue()}catch(e){toast(e.message)}};
-setInterval(()=>{if(!$("#app").classList.contains("hide")&&!$("#t-queue").classList.contains("hide"))loadQueue()},5000);
+setInterval(()=>{if(!$("#app").classList.contains("hide")&&!$("#t-automations").classList.contains("hide"))loadQueue()},5000);
 
 // ----- history + system -----
 async function loadHist(){
@@ -662,19 +941,54 @@ async function loadHist(){
   try{
     const rs=await api("GET","/api/runs");
     if(generation!==accountGeneration)return;
-    rs.forEach(r=>tb.append(el("tr",{},el("td",{textContent:new Date(r.created*1000).toLocaleString()}),el("td",{textContent:r.title}),el("td",{textContent:r.status+(r.emailed?" · emailed":"")}),el("td",{},el("button",{class:"btn alt",textContent:"Open",on:{click:()=>openRun(r)}})))));
+    if(!rs.length)tb.append(el("tr",{},el("td",{colSpan:4,class:"mute",textContent:"No history yet. New AI conversations and runs will appear here."})));
+    rs.forEach(r=>tb.append(el("tr",{},el("td",{textContent:new Date(r.created*1000).toLocaleString()}),el("td",{textContent:r.title}),el("td",{textContent:r.status+(r.emailed?" · emailed":"")}),el("td",{},el("button",{class:"btn alt",textContent:"Open",on:{click:()=>openRunFromHistory(r.id)}})))));
   }catch(e){if(generation===accountGeneration)tb.append(el("tr",{},el("td",{colSpan:4,class:"bad",textContent:"Could not load history: "+e.message})));}
 }
-async function openRun(r){
+$("#clearHistory").onclick=async()=>{
+  try{await api("DELETE","/api/runs");$("#histView").textContent="";await loadHist();toast("History cleared")}
+  catch(error){toast(error.message)}
+};
+async function openRunFromHistory(id){
   const generation=accountGeneration;
-  const v=$("#histView");v.textContent="";
   try{
-    const full=await api("GET","/api/runs/"+r.id);
+    const full=await api("GET","/api/runs/"+id);
     if(generation!==accountGeneration)return;
-    if(full.kind==="briefing"&&full.output){v.append(el("iframe",{sandbox:"",srcdoc:full.output}))}
-    else v.append(el("pre",{class:"out",textContent:full.output||full.detail||"(empty)"}));
-    v.scrollIntoView();
-  }catch(e){if(generation===accountGeneration)v.append(el("p",{class:"bad",textContent:"Could not load run: "+e.message}))}
+    if(full.kind==="briefing"){openTab("briefing");showBriefing(id);return}
+    await openRunInAsk(id,full);
+  }catch(error){if(generation===accountGeneration)toast("Could not open run: "+error.message)}
+}
+async function openRunInAsk(id,knownRun=null){
+  const generation=accountGeneration;
+  try{
+    const run=knownRun||await api("GET","/api/runs/"+id);
+    if(generation!==accountGeneration)return;
+    openTab("work");
+    clearTimeout(chatPoll);chatRunId=null;
+    chatMessage("user",run.title||"Opened AI run");
+    chatRunSource="run";chatRunId=String(run.id);
+    chatProgressBubble=makeProgressBubble(run.id,"run");
+    $("#chatStatus").textContent=run.detail||run.status;
+    $("#chatSend").disabled=true;$("#chatClear").disabled=true;
+    pollChat();
+  }catch(error){if(generation===accountGeneration)toast("Could not open run: "+error.message)}
+}
+async function openQueuedJob(id){
+  const generation=accountGeneration;
+  try{
+    const data=await api("GET","/api/jobs");
+    if(generation!==accountGeneration)return;
+    const job=data.jobs.find(item=>String(item.id)===String(id));
+    if(!job)throw new Error("This PC job is no longer available.");
+    openTab("work");
+    clearTimeout(chatPoll);chatRunId=null;
+    chatMessage("user",job.title||"Queued PC task");
+    chatRunSource="queue";chatRunId=String(job.id);
+    chatProgressBubble=makeProgressBubble(job.id,"queue");
+    $("#chatStatus").textContent=job.progress?"Generating response on the PC…":job.status==="running"?"PC is working…":"Waiting for the PC…";
+    $("#chatSend").disabled=true;$("#chatClear").disabled=true;
+    pollChat();
+  }catch(error){if(generation===accountGeneration)toast("Could not open queued work: "+error.message)}
 }
 async function loadSys(){
   const generation=accountGeneration;
@@ -718,22 +1032,31 @@ function renderStatus(s){
   const activity=st.paused?"Paused":(st.worker_busy||st.busy?"Working":st.queued?"Queued":"Idle");
   $("#activityState").textContent=activity;$("#activityState").className="pill "+(activity==="Working"?"ok":"");
   $("#pauseBtn").textContent=st.paused?"Resume AI":"Pause AI";
-  const sessionLabel=!st.health_checked?"checking":!st.session_check_ok?"session check unavailable (assuming unused)":st.session_state==="active"?"desktop in use":st.session_state==="locked"?"desktop locked":st.session_state==="idle"?"desktop session idle":st.session_state==="greeter"?"SDDM greeter":"no active desktop session";
-  const q=s.job_queue||{};$("#widgetActivity").textContent="PC queue: "+(q.queued||0)+" waiting, "+(q.running||0)+" running, "+(q.failed||0)+" failed · Hub tasks: "+st.queued+" queued · "+st.busy+" active jobs · "+sessionLabel;
-  const pcUsage=!st.health_checked?"Checking PC/Ollama":st.pc_up?"Ollama reachable":st.pc_on?"PC on · Ollama unreachable":"PC/Ollama offline";
-  $("#widgetUsage").textContent=pcUsage+" · "+st.text_model+" · "+st.vision_model;
-  $("#widgetErrors").textContent=s.recent_errors.length?s.recent_errors.map(r=>r.title+": "+(r.detail||"Unknown error")).join("\n"):"None";
-  $("#widgetConsole").textContent=new Date().toLocaleTimeString()+"  "+activity+"\n"+st.queued+" queued / "+st.busy+" active";
+  const serviceLabels={homeassistant:"Home Assistant",nextcloud:"Nextcloud",immich:"Immich",trilium:"Trilium"};
+  const connected=Object.entries(s.services||{}).filter(([,service])=>service.configured).map(([name])=>serviceLabels[name]);
+  $("#widgetConnections").textContent=connected.length?connected.join(" · "):"No sources connected yet";
+  renderDashboardStats(s);
+  const recentErrors=s.recent_errors||[];
+  $("#widgetErrors").textContent=recentErrors.length?recentErrors.map(r=>r.title+": "+(r.detail||"Unknown error")).join("\n"):"None";
+  $("#clearErrors").disabled=recentErrors.length===0;
 }
 async function refreshStatus(){
   if($("#app").classList.contains("hide"))return;
   const generation=accountGeneration;
   try{
     const s=await api("GET","/api/state");if(generation!==accountGeneration)return;S=s;renderStatus(s);
-  }catch(e){if(generation===accountGeneration)$("#widgetConsole").textContent=new Date().toLocaleTimeString()+"  Status refresh failed: "+e.message}
+  }catch(e){if(generation===accountGeneration)$("#widgetWorker").textContent="Status refresh failed: "+e.message}
 }
+$("#clearErrors").onclick=async()=>{
+  try{
+    await api("DELETE","/api/recent-errors");
+    await refreshStatus();
+    toast("Recent errors cleared");
+  }catch(e){toast(e.message)}
+};
 refreshStatus();
 setInterval(refreshStatus,15000);
+setInterval(()=>{$("#dashboardUptime").textContent=formatUptime(S?.hub_started_at)},60000);
 
 $("#loginBtn").onclick=async()=>{try{await api("POST","/api/login",{username:$("#accountName").value,password:$("#pw").value});$("#loginErr").textContent="";start()}catch(e){$("#loginErr").textContent=e.message}};
 $("#pw").addEventListener("keydown",e=>{if(e.key==="Enter")$("#loginBtn").click()});
@@ -743,7 +1066,7 @@ $("#accountSelect").onchange=async()=>{
   if(password===null){fillAccounts();return}
   try{
     await api("POST","/api/accounts/"+$("#accountSelect").value+"/switch", {password});
-    S=await api("GET","/api/state");fillAccounts();fillAll();clearAccountDrafts();renderStatus(S);openTab(location.hash.slice(1));toast("Switched account");
+    S=await api("GET","/api/state");fillAccounts();fillAll();clearAccountDrafts();renderStatus(S);openTab(location.hash.slice(1));$("#accountMenu").open=false;toast("Switched account");
   }catch(e){toast(e.message)}
 };
 $("#addAccount").onclick=async()=>{
@@ -753,7 +1076,7 @@ $("#addAccount").onclick=async()=>{
   if(password===null)return;
   try{
     await api("POST","/api/accounts",{name,password});
-    S=await api("GET","/api/state");fillAccounts();toast("Account created");
+    S=await api("GET","/api/state");fillAccounts();$("#accountMenu").open=false;toast("Account created");
   }catch(e){toast(e.message)}
 };
 start();

@@ -1,5 +1,6 @@
 import datetime
 import importlib
+import io
 import os
 import sys
 import tempfile
@@ -133,6 +134,67 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(made.status_code, 200, made.json)
         self.assertEqual(client.get("/api/jobs").json["jobs"][0]["status"], "queued")
 
+    def test_dashboard_queue_accepts_links_and_connected_sources(self):
+        client = hub.app.test_client()
+        client.post("/api/login", json={"username": "admin", "password": "test-hub-password"})
+        configured = {name: {"configured": True} for name in Q.E.SERVICE_NAMES}
+        preset = {"id": "ask", "instruction": "Answer clearly"}
+        with patch.object(Q.E, "public_services", return_value=configured), \
+                patch.object(Q.E, "get_presets", return_value=[preset]), \
+                patch.object(Q, "submit", return_value=321) as submit:
+            response = client.post("/api/jobs", headers={"X-Hub": "1"}, json={
+                "prompt": "Summarize the latest photos", "urgent": True,
+                "urls": ["https://example.com/article"],
+                "services": ["immich"], "nextcloud_path": "Documents/AI",
+            })
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json["id"], 321)
+        args, kwargs = submit.call_args
+        self.assertEqual(args[0], "task")
+        self.assertEqual(args[1]["urls"], ["https://example.com/article"])
+        self.assertEqual(args[1]["services"], ["immich"])
+        self.assertEqual(args[1]["instruction"], "Answer clearly")
+        self.assertTrue(args[2])
+
+    def test_dashboard_queue_accepts_multipart_prompt_and_file(self):
+        client = hub.app.test_client()
+        client.post("/api/login", json={"username": "admin", "password": "test-hub-password"})
+        with patch.object(Q.E, "public_services", return_value={}), \
+                patch.object(Q.E, "get_presets", return_value=[{"id": "ask", "instruction": "Answer clearly"}]), \
+                patch.object(Q, "submit", return_value=322) as submit:
+            response = client.post("/api/jobs", headers={"X-Hub": "1"}, data={
+                "note": "Summarize this document", "preset_id": "ask",
+                "urls": "https://example.com/article\n",
+                "urgent": "1", "files": (io.BytesIO(b"document"), "notes.txt"),
+            })
+        self.assertEqual(response.status_code, 200, response.json)
+        payload = submit.call_args.args[1]
+        self.assertEqual(payload["note"], "Summarize this document")
+        self.assertEqual(payload["urls"], ["https://example.com/article"])
+        self.assertEqual(payload["files"][0]["name"], "notes.txt")
+        self.assertEqual(payload["files"][0]["data"], "ZG9jdW1lbnQ=")
+
+    def test_queued_task_request_uses_url_and_immich_sources(self):
+        payload = {
+            "account_id": 1, "note": "Summarize recent photos", "instruction": "Answer clearly",
+            "urls": ["https://example.com/article"], "services": ["immich"],
+        }
+        sources = [
+            {"label": "Article", "text": "article text", "images": []},
+            {"label": "Photos", "text": "photo details", "images": ["encoded-image"]},
+        ]
+        with patch.object(Q.E, "source_from_url", return_value=sources[0]) as from_url, \
+                patch.object(Q.E, "get_services", return_value={"immich": {"url": "http://immich"}}), \
+                patch.object(Q.E, "source_from_immich", return_value=sources[1]) as from_immich, \
+                patch.object(Q.E, "build_prompt", return_value="prepared prompt") as build_prompt:
+            result = Q.K._task_request(payload)
+        from_url.assert_called_once()
+        from_immich.assert_called_once()
+        build_prompt.assert_called_once_with({"instruction": "Answer clearly"}, payload["note"], sources)
+        self.assertEqual(result["model"], Q.E.VISION_MODEL)
+        self.assertEqual(result["images"], ["encoded-image"])
+        self.assertEqual(result["prompt"], "prepared prompt")
+
     def test_scheduled_task_goes_through_queue_and_delivers(self):
         Q.init()
         aid = hub.E.ensure_default_account("test-hub-password", "admin")
@@ -151,10 +213,14 @@ class QueueTests(unittest.TestCase):
             self.assertTrue(Q.complete(job["id"], job["lease"], "All fine."))
         deliver.assert_called_once_with({"url": "http://ha", "token": "t"}, "House", "All fine.")
 
-    def test_queue_schedule_rejects_unsupported_choices(self):
+    def test_queue_schedule_accepts_links(self):
         aid = hub.E.ensure_default_account("test-hub-password", "admin")
-        with self.assertRaises(ValueError):
-            hub.E.save_schedule({"preset_id": "ask", "urls": ["http://x.example"], "queue": True}, aid)
+        schedule = hub.E.save_schedule({"preset_id": "ask", "name": "Read links", "note": "Summarize",
+                                        "urls": ["https://example.com/article"], "queue": True}, aid)
+        self.addCleanup(hub.E.delete_schedule, schedule["id"], aid)
+        with patch.object(Q, "submit", return_value=123) as submit:
+            self.assertEqual(Q.queue_schedule(schedule, aid), 123)
+        self.assertEqual(submit.call_args.args[1]["urls"], ["https://example.com/article"])
 
     def test_linkding_tags_only_untagged_bookmarks(self):
         aid = hub.E.ensure_default_account("test-hub-password", "admin")
@@ -187,6 +253,17 @@ class QueueTests(unittest.TestCase):
             self.assertEqual(bad.status_code, 400)
             good = client.post("/api/queue/jobs", headers=auth, json={"type": "dummy"})
             self.assertEqual(good.status_code, 201)
+
+    def test_worker_progress_is_available_while_a_job_runs(self):
+        job_id = Q.submit("dummy", account_id=1)
+        job = Q.claim()
+        client = hub.app.test_client()
+        with patch.object(Q, "TOKEN", TOKEN):
+            response = client.post(f"/api/queue/jobs/{job_id}/progress",
+                                   headers={"Authorization": "Bearer " + TOKEN},
+                                   json={"lease": job["lease"], "progress": "The answer is forming"})
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(Q.get(job_id)["progress"], "The answer is forming")
 
 
 if __name__ == "__main__":
