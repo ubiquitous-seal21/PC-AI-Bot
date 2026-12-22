@@ -28,7 +28,7 @@ BATCH_SIZE = int(E.env("QUEUE_BATCH_SIZE", "20"))
 MAX_FAILURES = 3
 WORKER_ONLINE_SECONDS = 60
 WAKE_RETRY_SECONDS = 120
-JOB_TYPES = ("dummy", "ask", "immich_describe")
+JOB_TYPES = ("dummy", "ask", "immich_describe", "task", "linkding_tag")
 RETRY_DELAY = 600
 ALERT_GAP = 600
 
@@ -104,6 +104,7 @@ def claim(now=None):
             lease = uuid.uuid4().hex
             _query("UPDATE jobs SET status='running', lease=?, heartbeat=? WHERE id=?",
                    (lease, now, job["id"]))
+        started = time.time()
         try:
             kind, payload, skip = K.prepare(job["type"], json.loads(job["payload"]))
         except Exception as e:
@@ -112,6 +113,9 @@ def claim(now=None):
             continue
         if skip is not None:
             complete(job["id"], lease, skip, apply=False)
+            continue
+        # Collecting files can take a while; start the heartbeat clock afresh.
+        if not heartbeat(job["id"], lease, now=now + time.time() - started):
             continue
         return {"id": job["id"], "type": kind, "payload": payload, "lease": lease}
 
@@ -287,22 +291,50 @@ def scan_immich(account_id, urgent=False, now=None):
     return added
 
 
+def queue_schedule(schedule, account_id):
+    """Put one run of a Scheduled task on the queue, waking the PC for it."""
+    preset = next((p for p in E.get_presets(account_id) if p["id"] == schedule["preset_id"]), None)
+    if not preset:
+        raise ValueError("This task's preset no longer exists.")
+    return submit("task", {
+        "account_id": account_id, "title": schedule["name"], "instruction": preset["instruction"],
+        "note": schedule.get("note", ""), "services": schedule.get("services", []),
+        "destinations": schedule.get("destinations", []),
+        "nextcloud_path": schedule.get("nextcloud_path", ""),
+        "trilium_query": schedule.get("trilium_query", ""), "email": schedule.get("email", False),
+    }, urgent=True, title=schedule["name"], account_id=account_id)
+
+
+def scan_linkding(account_id, urgent=False, limit=100):
+    added = 0
+    for bookmark in K.untagged_bookmarks(account_id):
+        if added >= limit:
+            break
+        if submit("linkding_tag", {"account_id": account_id, "bookmark_id": bookmark["id"]}, urgent,
+                  title="Tag " + str(bookmark.get("title") or bookmark["url"])[:80],
+                  key=f"linkding:{account_id}:{bookmark['id']}", account_id=account_id):
+            added += 1
+    return added
+
+
 def nightly(now=None):
     """Look for new photos half an hour before the night wake."""
     now = now or datetime.datetime.now()
     start = now.replace(hour=WAKE_HOUR, minute=0, second=0, microsecond=0) - datetime.timedelta(minutes=30)
     if not start <= now < start + datetime.timedelta(hours=2):
         return
+    today = now.date().isoformat()
     for account in E.list_accounts():
         aid = account["id"]
-        today = now.date().isoformat()
-        if not K.night_settings(aid)["enabled"] or E.account_kv_get(aid, "immich_scanned") == today:
-            continue
-        try:
-            E.log("queue: nightly photo check added", scan_immich(aid), "jobs")
-            E.account_kv_set(aid, "immich_scanned", today)
-        except Exception as e:
-            E.log("nightly photo check failed:", repr(e))
+        for name, settings, scan in (("immich", K.night_settings, scan_immich),
+                                     ("linkding", K.linkding_settings, scan_linkding)):
+            if not settings(aid)["enabled"] or E.account_kv_get(aid, name + "_scanned") == today:
+                continue
+            try:
+                E.log("queue: nightly", name, "check added", scan(aid), "jobs")
+                E.account_kv_set(aid, name + "_scanned", today)
+            except Exception as e:
+                E.log("nightly", name, "check failed:", repr(e))
 
 
 def tick():
@@ -319,6 +351,7 @@ def tick():
 
 
 def init():
+    E.queue_schedule = queue_schedule
     # The server may have been down; give running jobs a fresh heartbeat window.
     _query("UPDATE jobs SET heartbeat=? WHERE status='running'", (time.time(),))
     if blocks_poweroff not in E.power_blockers:
@@ -345,7 +378,7 @@ def _account():
 @ui.get("")
 def ui_list():
     return jsonify(ok=True, jobs=list_jobs(_account()), counts=counts(),
-                   night=K.night_settings(_account()), enabled=len(TOKEN) >= 16,
+                   night=K.night_settings(_account()), linkding=_public_linkding(), enabled=len(TOKEN) >= 16,
                    worker_seen=_worker_seen or None)
 
 
@@ -375,6 +408,47 @@ def ui_scan():
     try:
         return jsonify(ok=True, added=scan_immich(_account(), urgent=True))
     except Exception as e:
+        return jsonify(ok=False, error=str(e)), 400
+
+
+def _public_linkding():
+    saved = K.linkding_settings(_account())
+    return {"url": saved["url"], "enabled": saved["enabled"], "configured": bool(saved["token"])}
+
+
+@ui.put("/linkding")
+def ui_linkding():
+    data = request.get_json(silent=True) or {}
+    old = K.linkding_settings(_account())
+    try:
+        url = E.clean_service_url("Linkding", data.get("url", ""))
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 400
+    # Never send a saved token to a different address.
+    token = str(data.get("token", "")).strip() or (old["token"] if url == old["url"] else "")
+    if url and not token:
+        return jsonify(ok=False, error="Enter the Linkding API token."), 400
+    E.account_kv_set(_account(), "linkding",
+                     {"url": url, "token": token if url else "", "enabled": bool(url) and data.get("enabled") is True})
+    return jsonify(ok=True, linkding=_public_linkding())
+
+
+@ui.post("/linkding/scan")
+def ui_linkding_scan():
+    try:
+        return jsonify(ok=True, added=scan_linkding(_account(), urgent=True, limit=5))
+    except Exception as e:
+        return jsonify(ok=False, error=str(e)), 400
+
+
+@ui.post("/schedule/<sid>")
+def ui_run_schedule(sid):
+    schedule = next((s for s in E.get_schedules(_account()) if s["id"] == sid), None)
+    if not schedule or not schedule.get("queue"):
+        return jsonify(ok=False, error="That task is not set to use the queue."), 400
+    try:
+        return jsonify(ok=True, id=queue_schedule(schedule, _account()))
+    except ValueError as e:
         return jsonify(ok=False, error=str(e)), 400
 
 

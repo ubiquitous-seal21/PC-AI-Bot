@@ -133,6 +133,48 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(made.status_code, 200, made.json)
         self.assertEqual(client.get("/api/jobs").json["jobs"][0]["status"], "queued")
 
+    def test_scheduled_task_goes_through_queue_and_delivers(self):
+        Q.init()
+        aid = hub.E.ensure_default_account("test-hub-password", "admin")
+        hub.E.account_kv_set(aid, "services", {"homeassistant": {"url": "http://ha", "token": "t"}})
+        schedule = hub.E.save_schedule({"preset_id": "ask", "name": "House", "time": "03:00", "note": "status",
+                                        "services": ["homeassistant"], "destinations": ["homeassistant"],
+                                        "email": False, "queue": True}, aid)
+        self.addCleanup(hub.E.delete_schedule, schedule["id"], aid)
+        hub.E.account_kv_set(aid, "briefing", {"enabled": False})
+        hub.E.tick(datetime.datetime(2026, 12, 23, 3, 0))
+        with patch.object(Q.E, "source_from_homeassistant",
+                          return_value={"label": "HA", "text": "lamp: on", "images": []}), \
+                patch.object(Q.E, "deliver_to_homeassistant") as deliver:
+            job = Q.claim()
+            self.assertIn("lamp: on", job["payload"]["prompt"])
+            self.assertTrue(Q.complete(job["id"], job["lease"], "All fine."))
+        deliver.assert_called_once_with({"url": "http://ha", "token": "t"}, "House", "All fine.")
+
+    def test_queue_schedule_rejects_unsupported_choices(self):
+        aid = hub.E.ensure_default_account("test-hub-password", "admin")
+        with self.assertRaises(ValueError):
+            hub.E.save_schedule({"preset_id": "ask", "urls": ["http://x.example"], "queue": True}, aid)
+
+    def test_linkding_tags_only_untagged_bookmarks(self):
+        aid = hub.E.ensure_default_account("test-hub-password", "admin")
+        hub.E.account_kv_set(aid, "linkding", {"url": "http://ld", "token": "t"})
+        patched = []
+
+        def fake(account_id, method, path, **kw):
+            if method == "PATCH":
+                patched.append(kw["json"])
+            if path == "tags/":
+                return {"results": [{"name": "linux"}]}
+            one = {"id": 1, "url": "http://a.example", "title": "A", "tag_names": []}
+            return {"results": [one, {**one, "id": 2, "tag_names": ["x"]}]} if path == "bookmarks/" else one
+
+        with patch.object(Q.K, "_linkding", side_effect=fake):
+            self.assertEqual(Q.scan_linkding(aid), 1)
+            job = Q.claim()
+            self.assertTrue(Q.complete(job["id"], job["lease"], "Linux, home server, !!"))
+        self.assertEqual(patched, [{"tag_names": ["linux", "home-server"]}])
+
     def test_api_needs_token_and_validates(self):
         client = hub.app.test_client()
         with patch.object(Q, "TOKEN", ""):

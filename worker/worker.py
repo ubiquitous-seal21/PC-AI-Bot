@@ -26,13 +26,13 @@ def log(*a):
     print(*a, flush=True)
 
 
-def post(path, body=None):
+def post(path, body=None, timeout=30):
     """Return (status, parsed JSON or None). Status 0 means the hub was unreachable."""
     req = urllib.request.Request(
         HUB_URL + "/api/queue/" + path, data=json.dumps(body or {}).encode(), method="POST",
         headers={"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             data = r.read()
             return r.status, json.loads(data) if data else None
     except urllib.error.HTTPError as e:
@@ -70,7 +70,7 @@ def run_ollama(payload, cancel):
     if images:
         message["images"] = images
     reply = ollama("/api/chat", {"model": model, "messages": [message], "stream": False,
-                                 "options": {"num_ctx": 8192, "temperature": 0.3}})
+                                 "options": {"num_ctx": payload.get("num_ctx", 8192), "temperature": 0.3}})
     return re.sub(r"(?s)<think>.*?</think>", "", reply["message"]["content"]).strip()
 
 
@@ -124,7 +124,7 @@ def main():
         signal.signal(sig, lambda *_: stop.set())
     log("worker polling", HUB_URL)
     while not stop.is_set():
-        status, job = post("claim")
+        status, job = post("claim", timeout=300)  # the hub may be collecting files
         if status == 200 and job:
             log("claimed job", job["id"], job["type"])
             if job["type"] in HANDLERS:

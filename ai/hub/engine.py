@@ -546,6 +546,13 @@ def save_schedule(raw, account_id=None):
         if (not isinstance(immich_jobs, list)
                 or any(job not in IMMICH_JOB_NAMES for job in immich_jobs)):
             raise ValueError("Select valid Immich jobs.")
+        use_queue = raw.get("queue", False)
+        if not isinstance(use_queue, bool):
+            raise ValueError("Queue must be a boolean.")
+        if use_queue and (native_apps or "immich" in services or "immich" in destinations
+                          or any(url.strip() for url in raw_urls) or not run_local_ai):
+            raise ValueError("The PC queue cannot run links, Immich, native app tasks or tasks without "
+                             "local AI yet. Untick 'Run on the PC queue' for this one.")
         services = list(dict.fromkeys(services))
         destinations = list(dict.fromkeys(destinations))
         native_apps = list(dict.fromkeys(native_apps))
@@ -595,7 +602,8 @@ def save_schedule(raw, account_id=None):
             "urls": [u.strip() for u in raw_urls if u.strip()][:5],
             "services": services, "destinations": destinations,
             "native_apps": native_apps, "immich_jobs": immich_jobs,
-            "run_local_ai": run_local_ai,
+            "run_local_ai": run_local_ai, "queue": use_queue,
+            "trilium_query": str(raw.get("trilium_query", "")).strip()[:200],
             "nextcloud_path": str(raw.get("nextcloud_path", "")).strip().strip("/")[:300],
             "email": email,
             "days": days, "time": task_time,
@@ -657,6 +665,7 @@ _job_lock = threading.Lock()
 _job_ready = threading.Event()
 _power_lock = threading.Lock()
 _health_lock = threading.Lock()
+queue_schedule = None  # set by the job queue
 power_blockers = []  # callables; any True keeps the PC on
 _health = {"pc_up": None, "pc_on": None, "active_sessions": None,
            "session_check_ok": False, "session_state": "unknown", "checked": None}
@@ -2222,15 +2231,19 @@ def tick(now=None):
             due = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
             if now.weekday() in sc["days"] and due <= now <= due + grace and sc.get("last_run") != today:
                 try:
-                    enqueue_task(sc["preset_id"], sc.get("note", ""), sc.get("urls", []), [],
-                                 sc.get("email", True),
-                                 title=sc["name"], account_id=aid,
-                                 services=sc.get("services", []),
-                                 destinations=sc.get("destinations", []),
-                                 nextcloud_path=sc.get("nextcloud_path", ""),
-                                 native_apps=sc.get("native_apps", []),
-                                 immich_jobs=sc.get("immich_jobs", []),
-                                 run_local_ai=sc.get("run_local_ai", True))
+                    queued = sc.get("queue") and queue_schedule
+                    if queued:
+                        queue_schedule(sc, aid)
+                    else:
+                        enqueue_task(sc["preset_id"], sc.get("note", ""), sc.get("urls", []), [],
+                                     sc.get("email", True),
+                                     title=sc["name"], account_id=aid,
+                                     services=sc.get("services", []),
+                                     destinations=sc.get("destinations", []),
+                                     nextcloud_path=sc.get("nextcloud_path", ""),
+                                     native_apps=sc.get("native_apps", []),
+                                     immich_jobs=sc.get("immich_jobs", []),
+                                     run_local_ai=sc.get("run_local_ai", True))
                     with _cfg_lock:
                         items = get_schedules(aid)
                         for item in items:

@@ -176,6 +176,8 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
       <label><input type="checkbox" name="sDestinations" value="trilium"> Trilium note</label>
     </div>
     <label><input type="checkbox" id="sRunLocalAI" checked> Also run the hub's local AI model (required for Trilium MCP)</label>
+    <label>Trilium search (words or #label, for the queue)</label><input id="sTriQuery" placeholder="#inbox">
+    <label><input type="checkbox" id="sQueue" checked> Run on the PC queue (shows in the Queue tab)</label>
     <label><input type="checkbox" id="sEmail" checked> Email the result too</label>
     <p><button class="btn" id="sAdd">Add</button></p></div>
 </section>
@@ -194,6 +196,13 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
     <textarea id="qPrompt" placeholder="A question or a writing task for the PC"></textarea>
     <label><input type="checkbox" id="qUrgent"> Wake the PC now (otherwise tonight)</label>
     <p><button class="btn" id="qAsk">Add to queue</button></p>
+  </div>
+  <div class="card"><h2>Nightly bookmark tags (Linkding)</h2>
+    <p class="mute">Adds up to 4 tags to bookmarks that have none, up to 100 a night.</p>
+    <label>Server URL</label><input id="ldUrl" placeholder="http://linkding:9090">
+    <label>API token (Linkding Settings page)</label><input id="ldToken" type="password" autocomplete="new-password">
+    <label><input type="checkbox" id="ldNight"> Run every night</label>
+    <p><button class="btn" id="ldSave">Save</button> <button class="btn alt" id="ldScan">Try 5 now</button></p>
   </div>
   <p><button class="btn alt" id="qRunNow">Run everything waiting now</button></p>
   <table><tbody id="qBody"></tbody></table>
@@ -568,7 +577,7 @@ function clearAsk(){
 function clearScheduleDraft(){
   $("#sName").value="";$("#sNote").value="";$("#sUrls").value="";$("#sTime").value="08:00";
   $("#sEmail").checked=true;
-  $("#sRunLocalAI").checked=true;
+  $("#sRunLocalAI").checked=true;$("#sQueue").checked=true;$("#sTriQuery").value="";
   $("#sNcPath").value=(S?.services||{}).nextcloud?.source_folder||"";
   document.querySelectorAll('input[name="sServices"],input[name="sDestinations"],input[name="sNativeApps"],input[name="sImmichJobs"]').forEach(i=>i.checked=false);
   $("#sDays").querySelectorAll("input").forEach(i=>i.checked=true);
@@ -592,8 +601,9 @@ function fillSched(){
     const sources=(s.services||[]).join(", ")||"no connected sources";
     const native=(s.native_apps||[]).join(", ");
     const outputs=(s.destinations||[]).join(", ");
-    const details=(p?p.name:"(missing preset)")+" · "+s.days.map(d=>DAYS[d]).join(" ")+" at "+s.time+" · sources: "+sources+(native?" · native app tasks: "+native:"")+(s.run_local_ai===false?" · local AI off":" · local AI on")+(outputs?" · also saves to: "+outputs:"")+(s.email===false?"":" · emailed");
-    list.append(el("div",{class:"card"},el("b",{textContent:s.name}),el("div",{class:"mute",textContent:details}),el("p",{},el("button",{class:"btn del",textContent:"Remove",on:{click:async()=>{try{await api("DELETE","/api/schedules/"+s.id);S=await api("GET","/api/state");fillSched()}catch(e){toast(e.message)}}}}))))});
+    const details=(p?p.name:"(missing preset)")+" · "+s.days.map(d=>DAYS[d]).join(" ")+" at "+s.time+" · sources: "+sources+(native?" · native app tasks: "+native:"")+(s.run_local_ai===false?" · local AI off":" · local AI on")+(outputs?" · also saves to: "+outputs:"")+(s.email===false?"":" · emailed")+(s.queue?" · PC queue":"");
+    const now=s.queue?el("button",{class:"btn alt",textContent:"Run now",on:{click:async()=>{try{await api("POST","/api/jobs/schedule/"+s.id,{});toast("Added to the queue")}catch(e){toast(e.message)}}}}):"";
+    list.append(el("div",{class:"card"},el("b",{textContent:s.name}),el("div",{class:"mute",textContent:details}),el("p",{},now," ",el("button",{class:"btn del",textContent:"Remove",on:{click:async()=>{try{await api("DELETE","/api/schedules/"+s.id);S=await api("GET","/api/state");fillSched()}catch(e){toast(e.message)}}}}))))});
 }
 $("#sAdd").onclick=async()=>{
   try{
@@ -601,7 +611,7 @@ $("#sAdd").onclick=async()=>{
       name:$("#sName").value,preset_id:$("#sPreset").value,time:$("#sTime").value,
       days:[...$("#sDays").querySelectorAll("input:checked")].map(i=>+i.value),
       note:$("#sNote").value,urls:$("#sUrls").value.split("\n"),
-      email:$("#sEmail").checked,
+      email:$("#sEmail").checked,queue:$("#sQueue").checked,trilium_query:$("#sTriQuery").value,
       run_local_ai:$("#sRunLocalAI").checked,
       services:[...document.querySelectorAll('input[name="sServices"]:checked')].map(i=>i.value),
       destinations:[...document.querySelectorAll('input[name="sDestinations"]:checked')].map(i=>i.value),
@@ -621,7 +631,7 @@ async function loadQueue(fillForm){
   catch(e){if(generation===accountGeneration)$("#qState").textContent="Could not load the queue: "+e.message;return}
   $("#qState").textContent=!d.enabled?"Add QUEUE_TOKEN to .env and restart the hub, or the PC worker cannot connect."
     :d.worker_seen?"PC worker last checked in "+new Date(d.worker_seen*1000).toLocaleString():"The PC worker has not checked in since the hub started.";
-  if(fillForm){$("#qNight").checked=d.night.enabled;$("#qDays").value=d.night.days;$("#qMax").value=d.night.max}
+  if(fillForm){$("#qNight").checked=d.night.enabled;$("#qDays").value=d.night.days;$("#qMax").value=d.night.max;$("#ldUrl").value=d.linkding.url;$("#ldNight").checked=d.linkding.enabled;$("#ldToken").value="";$("#ldToken").placeholder=d.linkding.configured?"Saved; blank keeps it":""}
   const body=$("#qBody");body.textContent="";
   if(!d.jobs.length)body.append(el("tr",{},el("td",{class:"mute",textContent:"The queue is empty."})));
   d.jobs.forEach(j=>{
@@ -639,6 +649,9 @@ const nightForm=()=>api("PUT","/api/jobs/night",{enabled:$("#qNight").checked,da
 $("#qSave").onclick=async()=>{try{await nightForm();toast("Saved");loadQueue(true)}catch(e){toast(e.message)}};
 $("#qScan").onclick=async()=>{try{await nightForm();const j=await api("POST","/api/jobs/scan",{});toast(j.added+" photos added");loadQueue(true)}catch(e){toast(e.message)}};
 $("#qAsk").onclick=async()=>{try{await api("POST","/api/jobs",{prompt:$("#qPrompt").value,urgent:$("#qUrgent").checked});$("#qPrompt").value="";loadQueue()}catch(e){toast(e.message)}};
+const linkdingForm=()=>api("PUT","/api/jobs/linkding",{url:$("#ldUrl").value,token:$("#ldToken").value,enabled:$("#ldNight").checked});
+$("#ldSave").onclick=async()=>{try{await linkdingForm();toast("Saved");loadQueue(true)}catch(e){toast(e.message)}};
+$("#ldScan").onclick=async()=>{try{await linkdingForm();const j=await api("POST","/api/jobs/linkding/scan",{});toast(j.added+" bookmarks added");loadQueue(true)}catch(e){toast(e.message)}};
 $("#qRunNow").onclick=async()=>{try{await api("POST","/api/jobs/run-now",{});loadQueue()}catch(e){toast(e.message)}};
 setInterval(()=>{if(!$("#app").classList.contains("hide")&&!$("#t-queue").classList.contains("hide"))loadQueue()},5000);
 
