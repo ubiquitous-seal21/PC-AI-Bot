@@ -134,6 +134,13 @@ class EngineSafetyTests(unittest.TestCase):
                 self.e.ensure_pc(timeout=0)
             send_magic.assert_not_called()
 
+    def test_native_app_wake_does_not_require_ollama(self):
+        with patch.object(self.e, "pc_host_up", return_value=True), patch.object(
+            self.e, "ollama_up", side_effect=AssertionError("Ollama should not be checked")
+        ), patch.object(self.e, "send_magic") as send_magic:
+            self.e.ensure_pc(require_ollama=False)
+        send_magic.assert_not_called()
+
     def test_active_session_detection_blocks_shutdown_for_active_session(self):
         with patch.object(self.e, "run", return_value=type("P", (), {
             "returncode": 0, "stdout": "SessionActive=yes\n", "stderr": ""
@@ -451,6 +458,403 @@ class EngineSafetyTests(unittest.TestCase):
         self.e.save_general({"recipients": "bob@example.com"}, second["id"])
         self.assertEqual(self.e.get_recipients(first["id"]), ["alice@example.com"])
         self.assertEqual(self.e.get_recipients(second["id"]), ["bob@example.com"])
+
+    def test_local_service_credentials_are_account_scoped_and_never_returned(self):
+        first = self.e.create_account("Immich owner", "immich-password")
+        second = self.e.create_account("Home Assistant owner", "ha-password")
+        saved = self.e.save_services({
+            "immich": {"url": "http://immich:2283", "api_key": "private-key"},
+            "homeassistant": {"url": "http://ha:8123", "token": "ha-token"},
+        }, first["id"])
+        self.assertTrue(saved["immich"]["configured"])
+        self.assertNotIn("api_key", saved["immich"])
+        self.assertFalse(self.e.public_services(second["id"])["immich"]["configured"])
+        self.assertNotIn("token", saved["homeassistant"])
+        self.e.save_services({"immich": {"url": "http://immich:2283", "api_key": ""}}, first["id"])
+        self.assertEqual(self.e.get_services(first["id"])["immich"]["api_key"], "private-key")
+
+    def test_local_service_configuration_rejects_embedded_credentials_and_token_reuse(self):
+        account = self.e.create_account("Service config owner", "service-config-password")
+        with self.assertRaisesRegex(ValueError, "without embedded credentials"):
+            self.e.save_services({"homeassistant": {
+                "url": "http://user:password@ha:8123", "token": "secret"
+            }}, account["id"])
+        self.e.save_services({"homeassistant": {"url": "http://ha:8123", "token": "old-token"}},
+                             account["id"])
+        with self.assertRaisesRegex(ValueError, "Home Assistant"):
+            self.e.save_services({"homeassistant": {"url": "http://other-ha:8123", "token": ""}},
+                                 account["id"])
+
+    def test_immich_search_returns_metadata_and_small_preview_for_vision(self):
+        config = {"url": "http://immich:2283", "api_key": "secret"}
+        search = type("Response", (), {
+            "json": lambda self: {"assets": {"items": [{
+                "id": "asset-id", "originalFileName": "dog.jpg", "description": "A dog",
+                "exifInfo": {"city": "Toronto"}, "people": [], "tags": []
+            }]}},
+            "raise_for_status": lambda self: None,
+        })()
+        thumbnail = type("Response", (), {
+            "headers": {"Content-Type": "image/jpeg"},
+            "raise_for_status": lambda self: None,
+            "iter_content": lambda self, size: [b"image-bytes"],
+            "close": lambda self: None,
+        })()
+        with patch.object(self.e.requests, "post", return_value=search) as post, \
+             patch.object(self.e.requests, "get", return_value=thumbnail) as get:
+            source = self.e.source_from_immich(config, "dog in Toronto")
+        self.assertIn("dog.jpg", source["text"])
+        self.assertIn("Toronto", source["text"])
+        self.assertEqual(source["images"], ["aW1hZ2UtYnl0ZXM="])
+        post.assert_called_once()
+        self.assertEqual(post.call_args.kwargs["headers"]["x-api-key"], "secret")
+        self.assertEqual(get.call_args.kwargs["headers"]["x-api-key"], "secret")
+
+    def test_immich_description_writer_only_updates_blank_descriptions(self):
+        response = type("Response", (), {"raise_for_status": lambda self: None})()
+        with patch.object(self.e, "chat", return_value="A red bicycle by a wall.") as chat, \
+             patch.object(self.e.requests, "put", return_value=response) as put:
+            count = self.e.update_immich_descriptions({
+                "url": "http://immich:2283", "api_key": "secret"
+            }, [
+                {"id": "missing", "description": "", "image": "image-data"},
+                {"id": "already-described", "description": "Existing", "image": "image-data"},
+            ])
+        self.assertEqual(count, 1)
+        chat.assert_called_once()
+        put.assert_called_once_with(
+            "http://immich:2283/api/assets/missing",
+            headers={"x-api-key": "secret"},
+            json={"description": "A red bicycle by a wall."},
+            timeout=(5, 30), allow_redirects=False)
+
+    def test_homeassistant_source_reads_states_without_service_control(self):
+        response = type("Response", (), {
+            "json": lambda self: [{
+                "entity_id": "sensor.office_temperature", "state": "21",
+                "attributes": {"friendly_name": "Office temperature", "unit_of_measurement": "°C"}
+            }],
+            "raise_for_status": lambda self: None,
+        })()
+        with patch.object(self.e.requests, "get", return_value=response) as get:
+            source = self.e.source_from_homeassistant(
+                {"url": "http://ha:8123", "token": "secret"}, "summarize the house")
+        self.assertIn("sensor.office_temperature", source["text"])
+        self.assertIn("21", source["text"])
+        self.assertIn("summarize the house", source["text"])
+        self.assertEqual(get.call_args.kwargs["headers"]["Authorization"], "Bearer secret")
+
+    def test_trilium_search_reads_matched_note_contents(self):
+        search = type("Response", (), {
+            "json": lambda self: {"results": [{"noteId": "note-id", "title": "Project"}]},
+            "raise_for_status": lambda self: None,
+        })()
+        content = type("Response", (), {
+            "text": "<p>Project status</p>",
+            "raise_for_status": lambda self: None,
+        })()
+        with patch.object(self.e.requests, "get", side_effect=[search, content]) as get:
+            sources = self.e.source_from_trilium(
+                {"url": "http://trilium:8080", "api_key": "secret"}, "project")
+        self.assertEqual(len(sources), 1)
+        self.assertEqual(sources[0]["label"], "Trilium note: Project")
+        self.assertEqual(sources[0]["text"], "Project status")
+        self.assertEqual(get.call_args_list[0].kwargs["headers"]["Authorization"], "secret")
+
+    def test_nextcloud_source_rejects_traversal_and_reads_supported_files(self):
+        config = {"url": "http://cloud", "username": "alice", "password": "app-password"}
+        with self.assertRaisesRegex(ValueError, "must not contain"):
+            self.e._nextcloud_url(config, "../secrets")
+        listing = type("Response", (), {
+            "body": (b'<d:multistatus xmlns:d="DAV:">'
+                       b'<d:response><d:href>/remote.php/dav/files/alice/Docs/AI/</d:href>'
+                       b'<d:propstat><d:prop><d:resourcetype><d:collection/>'
+                       b'</d:resourcetype></d:prop></d:propstat></d:response>'
+                       b'<d:response><d:href>/remote.php/dav/files/alice/Docs/AI/notes.txt</d:href>'
+                       b'<d:propstat><d:prop><d:resourcetype/>'
+                       b'</d:prop></d:propstat></d:response></d:multistatus>'),
+            "raise_for_status": lambda self: None,
+            "iter_content": lambda self, size: [self.body],
+            "close": lambda self: None,
+        })()
+        download = type("Response", (), {
+            "raise_for_status": lambda self: None,
+            "iter_content": lambda self, size: [b"meeting notes"],
+            "close": lambda self: None,
+        })()
+        with patch.object(self.e.requests, "request", return_value=listing), \
+             patch.object(self.e.requests, "get", return_value=download):
+            sources = self.e.source_from_nextcloud(config, "Docs/AI")
+        self.assertEqual(sources[0]["label"], "File notes.txt")
+        self.assertEqual(sources[0]["text"], "meeting notes")
+
+    def test_service_outputs_use_restricted_result_operations(self):
+        response = type("Response", (), {"raise_for_status": lambda self: None})()
+        with patch.object(self.e.requests, "post", return_value=response) as post, \
+             patch.object(self.e.requests, "put", return_value=response) as put:
+            self.e.deliver_to_homeassistant(
+                {"url": "http://ha:8123", "token": "token"}, "Night report", "A summary")
+            self.e.deliver_to_nextcloud({
+                "url": "http://cloud", "username": "alice", "password": "app-password",
+                "output_folder": "AI Results",
+            }, "Night report", "A summary")
+            self.e.deliver_to_trilium({
+                "url": "http://trilium:8080", "api_key": "etapi-token",
+                "parent_note_id": "parent",
+            }, "Night report", "<unsafe>")
+        self.assertIn("/api/services/persistent_notification/create", post.call_args_list[0].args[0])
+        self.assertEqual(put.call_args.kwargs["auth"], ("alice", "app-password"))
+        self.assertEqual(post.call_args_list[1].kwargs["headers"]["Authorization"], "etapi-token")
+        self.assertIn("&lt;unsafe&gt;", post.call_args_list[1].kwargs["json"]["content"])
+
+    def test_schedule_can_read_all_apps_and_write_results_back_to_connected_apps(self):
+        account = self.e.create_account("Night workflow owner", "night-workflow-password")
+        self.e.save_services({
+            "homeassistant": {"url": "http://ha:8123", "token": "ha-token"},
+            "nextcloud": {"url": "http://cloud", "username": "alice", "password": "nc-password",
+                          "output_folder": "AI Results"},
+            "immich": {"url": "http://immich:2283", "api_key": "immich-key"},
+            "trilium": {"url": "http://trilium:8080", "api_key": "trilium-key",
+                        "parent_note_id": "parent-note"},
+        }, account["id"])
+        schedule = self.e.save_schedule({
+            "name": "Nightly home review", "preset_id": "ask", "time": "02:00", "days": [0],
+            "note": "Summarize home status and new documents",
+            "services": ["homeassistant", "nextcloud", "immich", "trilium"],
+            "destinations": ["homeassistant", "nextcloud", "immich", "trilium"],
+            "native_apps": ["immich"], "immich_jobs": ["refresh-metadata"],
+            "run_local_ai": True,
+            "nextcloud_path": "Documents/AI",
+            "email": False,
+        }, account["id"])
+        self.assertEqual(schedule["services"],
+                         ["homeassistant", "nextcloud", "immich", "trilium"])
+        self.assertEqual(schedule["destinations"], ["homeassistant", "nextcloud", "immich", "trilium"])
+        self.assertEqual(schedule["native_apps"], ["immich"])
+        self.assertEqual(schedule["immich_jobs"], ["refresh-metadata"])
+        self.assertTrue(schedule["run_local_ai"])
+        self.assertEqual(schedule["nextcloud_path"], "Documents/AI")
+        self.e.save_briefing_settings({"enabled": False}, account["id"])
+        now = self.e.datetime.datetime(2025, 1, 6, 2, 1)
+        with patch.object(self.e, "list_accounts", return_value=[account]), patch.object(
+                self.e, "enqueue_task", return_value=123) as enqueue:
+            self.e.tick(now)
+        enqueue.assert_called_once_with(
+            "ask", "Summarize home status and new documents", [], [], False,
+            title="Nightly home review", account_id=account["id"],
+            services=["homeassistant", "nextcloud", "immich", "trilium"],
+            destinations=["homeassistant", "nextcloud", "immich", "trilium"],
+            nextcloud_path="Documents/AI", native_apps=["immich"],
+            immich_jobs=["refresh-metadata"],
+            run_local_ai=True)
+        with self.assertRaisesRegex(ValueError, "must not contain"):
+            self.e.save_schedule({
+                "preset_id": "ask", "time": "02:00", "days": [0], "note": "Read files",
+                "services": ["nextcloud"], "nextcloud_path": "../private",
+            }, account["id"])
+        with self.assertRaisesRegex(ValueError, "different Nextcloud"):
+            self.e.save_schedule({
+                "preset_id": "ask", "time": "02:00", "days": [0],
+                "note": "Summarize files", "services": ["nextcloud"],
+                "destinations": ["nextcloud"], "nextcloud_path": "AI Results",
+            }, account["id"])
+        self.e.save_services({"trilium": {
+            "url": "http://trilium:8080", "api_key": "trilium-key",
+            "parent_note_id": "",
+        }}, account["id"])
+        with self.assertRaisesRegex(ValueError, "Trilium parent note ID"):
+            self.e.save_schedule({
+                "preset_id": "ask", "time": "02:00", "days": [0], "note": "Save a result",
+                "destinations": ["trilium"],
+            }, account["id"])
+
+    def test_worker_runs_ai_with_connected_sources_and_delivers_the_result(self):
+        account = self.e.create_account("Worker integration owner", "worker-integration-password")
+        self.e.save_services({
+            "homeassistant": {"url": "http://ha:8123", "token": "token"},
+        }, account["id"])
+        rid = self.e.new_run("task", "Nightly home summary", account_id=account["id"])
+        with patch.object(self.e, "pc_job", return_value=self.e.contextlib.nullcontext()), \
+             patch.object(self.e, "source_from_homeassistant",
+                          return_value={"label": "HA states", "text": "sensor: 21", "images": []}), \
+             patch.object(self.e, "chat", return_value="The house is comfortable.") as chat, \
+             patch.object(self.e, "deliver_to_homeassistant") as notify:
+            self.e.run_task(rid, {"instruction": "Summarize", "vision": False},
+                            "Summarize the house", [], [], False,
+                            services=("homeassistant",), destinations=("homeassistant",))
+        run = self.e.get_run(rid)
+        self.assertEqual(run["status"], "done")
+        self.assertEqual(run["output"], "The house is comfortable.")
+        chat.assert_called_once()
+        notify.assert_called_once_with(
+            {"url": "http://ha:8123", "token": "token", "agent_id": ""},
+            "Nightly home summary", "The house is comfortable.")
+
+    def test_native_homeassistant_and_nextcloud_tasks_use_app_apis(self):
+        response = lambda payload: type("Response", (), {
+            "status_code": 200, "headers": {"Content-Type": "application/json"},
+            "json": lambda self: payload,
+            "raise_for_status": lambda self: None,
+        })()
+        with patch.object(self.e.requests, "post", return_value=response({
+                "response": {"speech": {"plain": {"speech": "Lights are off."}}}
+        })) as post:
+            answer = self.e.run_homeassistant_agent(
+                {"url": "http://ha:8123", "token": "secret", "agent_id": "conversation.home"},
+                "Check the lights")
+        self.assertEqual(answer, "Lights are off.")
+        self.assertEqual(post.call_args.kwargs["json"], {
+            "text": "Check the lights", "agent_id": "conversation.home"})
+        self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer secret")
+
+        with patch.object(self.e.requests, "get", side_effect=[
+                response({"ocs": {"meta": {"status": "ok"}, "data": [
+                    {"id": "core:text2text"}]}}),
+                response({"ocs": {"meta": {"status": "ok"}, "data": {
+                    "status": 2, "output": "Assistant result"}}}),
+        ]) as get, patch.object(self.e.requests, "post", return_value=response({
+                "ocs": {"meta": {"status": "ok"}, "data": {"id": 42}}
+        })) as post, patch.object(self.e.time, "sleep"):
+            result = self.e.run_nextcloud_assistant({
+                "url": "https://cloud.example", "username": "alice", "password": "app-pass",
+                "task_type": "core:text2text",
+            }, "Summarize my files", 99)
+        self.assertEqual(result, "Assistant result")
+        self.assertEqual(post.call_args.kwargs["data"]["input"], "Summarize my files")
+        self.assertEqual(post.call_args.kwargs["data"]["type"], "core:text2text")
+        self.assertEqual(get.call_count, 2)
+
+    def test_native_immich_jobs_queue_only_supported_jobs_for_matched_assets(self):
+        response = lambda payload: type("Response", (), {
+            "status_code": 200, "headers": {"Content-Type": "application/json"},
+            "json": lambda self: payload,
+            "raise_for_status": lambda self: None,
+        })()
+        with patch.object(self.e.requests, "post", side_effect=[
+                response({"assets": {"items": [{"id": "asset-1"}, {"id": "asset-2"}]}}),
+                response({}), response({}),
+        ]) as post:
+            message = self.e.run_immich_jobs(
+                {"url": "http://immich:2283", "api_key": "immich-key"},
+                "recent dog photos", ["refresh-faces", "transcode-video"])
+        self.assertIn("2 matching assets", message)
+        self.assertEqual(post.call_count, 3)
+        self.assertEqual(post.call_args_list[1].kwargs["json"],
+                         {"assetIds": ["asset-1", "asset-2"], "name": "refresh-faces"})
+        self.assertEqual(post.call_args_list[2].kwargs["json"]["name"], "transcode-video")
+        with self.assertRaisesRegex(ValueError, "supported Immich jobs"):
+            self.e.run_immich_jobs({"url": "http://immich", "api_key": "key"}, "query",
+                                   ["arbitrary-task"])
+
+    def test_trilium_native_agent_filters_destructive_tools_and_calls_mcp(self):
+        self.assertTrue(self.e._safe_trilium_tool({"name": "search_notes"}))
+        self.assertTrue(self.e._safe_trilium_tool({"name": "searchNotes"}))
+        self.assertTrue(self.e._safe_trilium_tool({"name": "create_note"}))
+        self.assertFalse(self.e._safe_trilium_tool({"name": "delete_note"}))
+        self.assertFalse(self.e._safe_trilium_tool({"name": "execute_command",
+                                                    "annotations": {"readOnlyHint": True}}))
+
+        class Response:
+            status_code = 200
+            headers = {"Content-Type": "application/json", "Mcp-Session-Id": "session-1"}
+
+            def __init__(self, payload=None):
+                self.payload = payload or {}
+
+            def json(self):
+                return self.payload
+
+            def raise_for_status(self):
+                return None
+
+        mcp_calls = []
+        model_calls = []
+
+        def fake_post(url, **kwargs):
+            if url == "http://trilium:37740/mcp":
+                body = kwargs["json"]
+                mcp_calls.append(body)
+                if body["method"] == "initialize":
+                    return Response({"result": {"protocolVersion": "2024-11-05"}})
+                if body["method"] == "tools/list":
+                    return Response({"result": {"tools": [
+                        {"name": "create_note", "description": "Create a note",
+                         "inputSchema": {"type": "object", "properties": {}}},
+                        {"name": "delete_note", "inputSchema": {"type": "object"}},
+                    ]}})
+                if body["method"] == "tools/call":
+                    return Response({"result": {"content": [{"type": "text", "text": "Created"}]}})
+                return Response()
+            model_calls.append(kwargs["json"])
+            if len(model_calls) == 1:
+                return Response({"message": {"role": "assistant", "tool_calls": [{
+                    "function": {"name": "create_note", "arguments": {"title": "Night report"}}
+                }]}})
+            return Response({"message": {"role": "assistant", "content": "Created the report."}})
+
+        with patch.object(self.e.requests, "post", side_effect=fake_post):
+            result = self.e.run_trilium_mcp({
+                "url": "http://trilium:8080", "mcp_url": "http://trilium:37740/mcp",
+                "api_key": "etapi-secret",
+            }, "Create a night report", "qwen3:8b")
+        self.assertEqual(result, "Created the report.")
+        self.assertEqual([call["method"] for call in mcp_calls],
+                         ["initialize", "notifications/initialized", "tools/list", "tools/call"])
+        self.assertEqual(mcp_calls[-1]["params"], {
+            "name": "create_note", "arguments": {"title": "Night report"}})
+        self.assertEqual(model_calls[0]["tools"][0]["function"]["name"], "create_note")
+
+    def test_native_only_scheduled_task_skips_local_chat(self):
+        account = self.e.create_account("Native-only owner", "native-only-password")
+        self.e.save_services({
+            "homeassistant": {"url": "http://ha:8123", "token": "ha-token"},
+        }, account["id"])
+        rid = self.e.new_run("task", "Nightly home action", account_id=account["id"])
+        with patch.object(self.e, "pc_job", return_value=self.e.contextlib.nullcontext()) as pc_job, \
+             patch.object(self.e, "run_homeassistant_agent", return_value="The lights are off."), \
+             patch.object(self.e, "chat") as local_chat:
+            self.e.run_task(rid, {"instruction": "Check status", "vision": False},
+                            "Check the lights", [], [], False,
+                            native_apps=("homeassistant",), run_local_ai=False)
+        run = self.e.get_run(rid)
+        self.assertEqual(run["status"], "done")
+        self.assertIn("The lights are off.", run["output"])
+        pc_job.assert_called_once()
+        self.assertFalse(pc_job.call_args.kwargs["require_ollama"])
+        local_chat.assert_not_called()
+
+    def test_schedule_persists_native_app_choices_and_rejects_bad_local_ai_value(self):
+        account = self.e.create_account("Native scheduler", "native-scheduler-password")
+        self.e.save_services({
+            "immich": {"url": "http://immich:2283", "api_key": "immich-key"},
+            "trilium": {"url": "http://trilium:8080", "api_key": "etapi-key",
+                        "mcp_url": "http://trilium:37740/mcp"},
+        }, account["id"])
+        schedule = self.e.save_schedule({
+            "preset_id": "ask", "time": "02:00", "days": [0],
+            "note": "Refresh the recent photos and organize the notes",
+            "urls": [""],
+            "native_apps": ["immich", "trilium"],
+            "immich_jobs": ["refresh-metadata", "regenerate-thumbnail"],
+            "run_local_ai": True,
+        }, account["id"])
+        self.assertEqual(schedule["native_apps"], ["immich", "trilium"])
+        self.assertEqual(schedule["immich_jobs"], ["refresh-metadata", "regenerate-thumbnail"])
+        self.assertTrue(schedule["run_local_ai"])
+        native_only = self.e.save_schedule({
+            "preset_id": "ask", "time": "03:00", "days": [0],
+            "note": "Refresh photo metadata", "urls": [""],
+            "native_apps": ["immich"], "immich_jobs": ["refresh-metadata"],
+            "run_local_ai": False,
+        }, account["id"])
+        self.assertFalse(native_only["run_local_ai"])
+        self.assertEqual(native_only["urls"], [])
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            self.e.save_schedule({
+                "preset_id": "ask", "time": "02:00", "days": [0],
+                "note": "Run a task", "native_apps": ["immich"],
+                "immich_jobs": ["refresh-faces"], "run_local_ai": "false",
+            }, account["id"])
 
     def test_recent_errors_are_limited_and_account_scoped(self):
         first = self.e.create_account("Error owner", "error-password")

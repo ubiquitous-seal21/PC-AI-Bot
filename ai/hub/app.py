@@ -141,6 +141,7 @@ def state():
     return jsonify({"account": E.get_account(aid),
                     "accounts": E.list_accounts(),
                     "briefing": E.get_briefing_settings(aid),
+                    "services": E.public_services(aid),
                     "general": {"recipients": ", ".join(E.get_recipients(aid)) if (E.MAIL_TO or general.get("recipients")) else ""},
                     "presets": E.get_presets(aid), "schedules": E.get_schedules(aid),
                     "status": E.system_status(aid),
@@ -160,6 +161,14 @@ def put_briefing():
 def put_general():
     try:
         return ok(general=E.save_general(request.get_json(silent=True) or {}, current_account_id()))
+    except ValueError as e:
+        return err(str(e))
+
+
+@app.put("/api/services")
+def put_services():
+    try:
+        return ok(services=E.save_services(request.get_json(silent=True) or {}, current_account_id()))
     except ValueError as e:
         return err(str(e))
 
@@ -209,11 +218,14 @@ def task():
     urls = [u for u in (f.get("urls", "")).splitlines() if u.strip()]
     files = [(os.path.basename(x.filename or "file"), x.read()) for x in request.files.getlist("files")]
     note = f.get("note", "")
+    services = [s for s in f.getlist("services") if s]
+    destinations = [s for s in f.getlist("destinations") if s]
     if not (urls or files or note.strip()):
         return err("Add a link, a file or some text first.")
     try:
         rid = E.enqueue_task(f.get("preset_id", "ask"), note, urls, files, f.get("email") == "1",
-                             account_id=current_account_id())
+                             account_id=current_account_id(), services=services,
+                             destinations=destinations, nextcloud_path=f.get("nextcloud_path", ""))
         return ok(id=rid)
     except ValueError as e:
         return err(str(e))

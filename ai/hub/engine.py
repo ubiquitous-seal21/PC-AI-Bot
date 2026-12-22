@@ -26,8 +26,9 @@ import tempfile
 import threading
 import time
 import uuid
+import xml.etree.ElementTree as ET
 from email.message import EmailMessage
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, unquote, urljoin, urlparse
 
 import requests
 
@@ -316,6 +317,112 @@ def save_general(raw, account_id=None):
     return {"recipients": ", ".join(emails)}
 
 
+SERVICE_NAMES = ("homeassistant", "nextcloud", "immich", "trilium")
+SERVICE_DESTINATIONS = SERVICE_NAMES
+IMMICH_JOB_NAMES = ("refresh-faces", "refresh-metadata", "regenerate-thumbnail", "transcode-video")
+SERVICE_LABELS = {"homeassistant": "Home Assistant", "nextcloud": "Nextcloud",
+                  "immich": "Immich", "trilium": "Trilium"}
+
+
+def service_label(name):
+    return SERVICE_LABELS.get(name, str(name))
+
+
+def get_services(account_id=None):
+    return account_kv_get(account_id, "services", {}) or {}
+
+
+def clean_service_url(name, url):
+    url = str(url or "").strip().rstrip("/")
+    if not url:
+        return ""
+    parsed = urlparse(url)
+    if (parsed.scheme not in ("http", "https") or not parsed.hostname
+            or parsed.username or parsed.password or parsed.query or parsed.fragment):
+        raise ValueError(f"{service_label(name)} URL must be an http(s) URL without embedded credentials, query, or fragment.")
+    return url
+
+
+def public_services(account_id=None):
+    configured = get_services(account_id)
+    return {name: {
+        "url": configured.get(name, {}).get("url", ""),
+        "configured": bool(configured.get(name, {}).get("url") and
+                           (configured.get(name, {}).get("token") or
+                            configured.get(name, {}).get("api_key") or
+                            (configured.get(name, {}).get("username") and
+                             configured.get(name, {}).get("password")))),
+        **({"username": configured[name].get("username", ""),
+            "source_folder": configured[name].get("source_folder", ""),
+            "output_folder": configured[name].get("output_folder", ""),
+            "task_type": configured[name].get("task_type", "core:text2text")}
+           if name == "nextcloud" and name in configured else {}),
+        **({"agent_id": configured[name].get("agent_id", "")}
+           if name == "homeassistant" and name in configured else {}),
+        **({"parent_note_id": configured[name].get("parent_note_id", "")}
+           if name == "trilium" and name in configured else {}),
+        **({"mcp_url": configured[name].get("mcp_url", "")}
+           if name == "trilium" and name in configured else {}),
+    } for name in SERVICE_NAMES}
+
+
+def save_services(raw, account_id=None):
+    if not isinstance(raw, dict):
+        raise ValueError("Services must be an object.")
+    current = get_services(account_id)
+    cleaned = {}
+    for name in SERVICE_NAMES:
+        if name not in raw:
+            cleaned[name] = current.get(name, {})
+            continue
+        item = raw.get(name, {})
+        if not isinstance(item, dict):
+            raise ValueError(f"{service_label(name)} settings must be an object.")
+        if item.get("clear") is True:
+            cleaned[name] = {}
+            continue
+        url = clean_service_url(name, item.get("url", current.get(name, {}).get("url", "")))
+        if not url:
+            cleaned[name] = {}
+            continue
+        old = current.get(name, {})
+        if name == "nextcloud":
+            username = str(item.get("username", old.get("username", ""))).strip()
+            password = str(item.get("password", "")).strip() or (
+                old.get("password", "") if old.get("url") == url and old.get("username") == username else "")
+            if not username or not password:
+                raise ValueError("Enter a Nextcloud username and app password.")
+            cleaned[name] = {
+                "url": url, "username": username, "password": password,
+                "source_folder": str(item.get("source_folder", old.get("source_folder", ""))).strip().strip("/")[:300],
+                "output_folder": str(item.get("output_folder", old.get("output_folder", "AI Results"))).strip().strip("/")[:300],
+                "task_type": str(item.get("task_type", old.get("task_type", "core:text2text"))).strip()[:120]
+                or "core:text2text",
+            }
+            _nextcloud_url(cleaned[name], cleaned[name]["source_folder"])
+            _nextcloud_url(cleaned[name], cleaned[name]["output_folder"])
+            continue
+        secret_name = "token" if name == "homeassistant" else "api_key"
+        secret = str(item.get(secret_name, "")).strip() or (
+            old.get(secret_name, "") if old.get("url") == url else "")
+        if not secret:
+            label = "long-lived access token" if name == "homeassistant" else "API key"
+            raise ValueError(f"Enter a {label} for {service_label(name)}.")
+        cleaned[name] = {"url": url, secret_name: secret}
+        if name == "homeassistant":
+            cleaned[name]["agent_id"] = str(item.get("agent_id", old.get("agent_id", ""))).strip()[:200]
+        if name == "trilium":
+            cleaned[name]["parent_note_id"] = str(
+                item.get("parent_note_id", old.get("parent_note_id", ""))).strip()
+            mcp_url = str(item.get("mcp_url", old.get("mcp_url", ""))).strip()
+            cleaned[name]["mcp_url"] = clean_service_url(name, mcp_url) if mcp_url else ""
+    if account_id is None:
+        kv_set("services", cleaned)
+    else:
+        account_kv_set(account_id, "services", cleaned)
+    return public_services(account_id)
+
+
 RECIPE_INSTRUCTION = """Turn the sources into a clear, usable recipe.
 Write plain text with no markdown symbols like ** or #, using this layout:
 TITLE
@@ -419,11 +526,78 @@ def save_schedule(raw, account_id=None):
         enabled = raw.get("enabled", True)
         if not isinstance(enabled, bool):
             raise ValueError("Enabled must be a boolean.")
+        email = raw.get("email", True)
+        if not isinstance(email, bool):
+            raise ValueError("Email must be a boolean.")
+        run_local_ai = raw.get("run_local_ai", True)
+        if not isinstance(run_local_ai, bool):
+            raise ValueError("Run local AI must be a boolean.")
+        services = raw.get("services", [])
+        destinations = raw.get("destinations", [])
+        native_apps = raw.get("native_apps", [])
+        immich_jobs = raw.get("immich_jobs", [])
+        if not isinstance(services, list) or any(service not in SERVICE_NAMES for service in services):
+            raise ValueError("Select valid AI service sources.")
+        if not isinstance(destinations, list) or any(
+                destination not in SERVICE_DESTINATIONS for destination in destinations):
+            raise ValueError("Select valid result destinations.")
+        if not isinstance(native_apps, list) or any(service not in SERVICE_NAMES for service in native_apps):
+            raise ValueError("Select valid native AI apps.")
+        if (not isinstance(immich_jobs, list)
+                or any(job not in IMMICH_JOB_NAMES for job in immich_jobs)):
+            raise ValueError("Select valid Immich jobs.")
+        services = list(dict.fromkeys(services))
+        destinations = list(dict.fromkeys(destinations))
+        native_apps = list(dict.fromkeys(native_apps))
+        immich_jobs = list(dict.fromkeys(immich_jobs))
+        if immich_jobs and "immich" not in native_apps:
+            raise ValueError("Select the Immich native task to use Immich jobs.")
+        if (services or destinations or native_apps) and not str(raw.get("note", "")).strip():
+            raise ValueError("Add a task request when using connected services.")
+        configured = get_services(account_id)
+        for service in services:
+            if not public_services(account_id)[service]["configured"]:
+                raise ValueError(f"{service_label(service)} is not configured in System settings.")
+        if "nextcloud" in services:
+            _nextcloud_url(configured["nextcloud"], raw.get("nextcloud_path", ""))
+        for destination in destinations:
+            if not public_services(account_id)[destination]["configured"]:
+                raise ValueError(f"{service_label(destination)} is not configured in System settings.")
+        for service in native_apps:
+            if not public_services(account_id)[service]["configured"]:
+                raise ValueError(f"{service_label(service)} is not configured in System settings.")
+        if "immich" in native_apps and not immich_jobs:
+            raise ValueError("Choose at least one Immich job.")
+        if "trilium" in native_apps and not configured.get("trilium", {}).get("mcp_url"):
+            raise ValueError("Set the Trilium MCP server URL in System settings.")
+        if not run_local_ai and not native_apps:
+            raise ValueError("Enable local AI or select a native app AI task.")
+        if not run_local_ai and (services or any(url.strip() for url in raw_urls)):
+            raise ValueError("Connected data sources and links require the hub's local AI model.")
+        if not run_local_ai and "trilium" in native_apps:
+            raise ValueError("Trilium MCP requires the hub's local AI model.")
+        if not run_local_ai and "immich" in destinations:
+            raise ValueError("Immich photo descriptions require the hub's local AI model.")
+        if "nextcloud" in services and not str(raw.get("nextcloud_path", "")).strip():
+            raise ValueError("Enter a Nextcloud source folder for this scheduled task.")
+        if ("nextcloud" in services and "nextcloud" in destinations
+                and str(raw.get("nextcloud_path", "")).strip().strip("/").casefold()
+                == configured["nextcloud"].get("output_folder", "").strip("/").casefold()):
+            raise ValueError("Use different Nextcloud source and result folders to avoid reprocessing generated reports.")
+        if "nextcloud" in destinations and not configured.get("nextcloud", {}).get("output_folder"):
+            raise ValueError("Set the Nextcloud output folder in System settings.")
+        if "trilium" in destinations and not configured.get("trilium", {}).get("parent_note_id"):
+            raise ValueError("Set the Trilium parent note ID in System settings.")
         item = {
             "id": str(raw.get("id") or uuid.uuid4().hex[:8]),
             "name": str(raw.get("name", "")).strip()[:80] or "Scheduled task",
             "preset_id": raw["preset_id"], "note": str(raw.get("note", ""))[:4000],
             "urls": [u.strip() for u in raw_urls if u.strip()][:5],
+            "services": services, "destinations": destinations,
+            "native_apps": native_apps, "immich_jobs": immich_jobs,
+            "run_local_ai": run_local_ai,
+            "nextcloud_path": str(raw.get("nextcloud_path", "")).strip().strip("/")[:300],
+            "email": email,
             "days": days, "time": task_time,
             "enabled": enabled, "last_run": "",
         }
@@ -579,7 +753,29 @@ def send_magic():
         raise RuntimeError(f"Could not send Wake-on-LAN magic packet: {e}")
 
 
-def ensure_pc(timeout=300):
+def ensure_pc(timeout=300, require_ollama=True):
+    if not require_ollama:
+        if pc_host_up():
+            return
+        deadline = time.time() + timeout
+        last_send = 0
+        sent_wake = False
+        while time.time() < deadline:
+            now = time.time()
+            if now - last_send >= 30:
+                send_magic()
+                last_send = time.time()
+                sent_wake = True
+                with _lock:
+                    state["auto_poweroff_disabled"] = False
+            time.sleep(5)
+            if pc_host_up():
+                if sent_wake:
+                    with _lock:
+                        state["we_woke"] = True
+                log("PC is reachable")
+                return
+        raise RuntimeError("The PC did not become reachable after Wake-on-LAN.")
     if ollama_up():
         return
     host_up = pc_host_up()
@@ -612,14 +808,15 @@ def ensure_pc(timeout=300):
 
 
 @contextlib.contextmanager
-def pc_job(prog=None):
+def pc_job(prog=None, require_ollama=True):
     with _power_lock:
         with _lock:
             state["busy"] += 1
         try:
             if prog:
-                prog("Waking the PC" if not ollama_up() else "Thinking")
-            ensure_pc()
+                ready = ollama_up() if require_ollama else pc_host_up()
+                prog("Waking the PC" if not ready else "Thinking")
+            ensure_pc(require_ollama=require_ollama)
             if prog:
                 prog("Thinking")
             yield
@@ -980,6 +1177,488 @@ def source_from_file(name, data):
     return {"label": f"File {name}", "text": text[:16000] or "(no readable text)", "images": []}
 
 
+def check_service_response(response):
+    if 300 <= getattr(response, "status_code", 200) < 400:
+        raise RuntimeError("The service redirected the request; check its configured base URL.")
+    response.raise_for_status()
+    return response
+
+
+def source_from_homeassistant(config, query):
+    response = requests.get(
+        config["url"].rstrip("/") + "/api/states",
+        headers={"Authorization": "Bearer " + config["token"]},
+        timeout=(5, 30), allow_redirects=False)
+    check_service_response(response)
+    states = response.json()
+    if not isinstance(states, list):
+        raise RuntimeError("Home Assistant returned an unexpected states response.")
+    lines = []
+    for item in states[:100]:
+        if not isinstance(item, dict):
+            continue
+        attrs = item.get("attributes") or {}
+        useful = {key: attrs[key] for key in
+                  ("friendly_name", "unit_of_measurement", "device_class", "temperature",
+                   "humidity", "battery_level", "hvac_action")
+                  if key in attrs and isinstance(attrs[key], (str, int, float, bool))}
+        lines.append(f"{item.get('entity_id', 'unknown')}: {item.get('state', 'unknown')} "
+                     f"{json.dumps(useful, ensure_ascii=False)}")
+    text = "\n".join(lines)[:14000]
+    return {"label": "Home Assistant current states",
+            "text": (f"User request: {query}\nCurrent Home Assistant entity states:\n{text}"
+                     if text else "Home Assistant has no available entity states."),
+            "images": []}
+
+
+def _nextcloud_url(config, path):
+    parts = [part for part in str(path or "").replace("\\", "/").split("/") if part]
+    if any(part in (".", "..") for part in parts):
+        raise ValueError("Nextcloud paths must not contain '.' or '..' segments.")
+    username = quote(config["username"], safe="")
+    relative = "/".join(quote(part, safe="") for part in parts)
+    return (config["url"].rstrip("/") + "/remote.php/dav/files/" + username
+            + ("/" + relative if relative else ""))
+
+
+def source_from_nextcloud(config, folder):
+    if not folder:
+        raise ValueError("Enter a Nextcloud source folder on the scheduled task.")
+    url = _nextcloud_url(config, folder)
+    response = requests.request(
+        "PROPFIND", url, auth=(config["username"], config["password"]),
+        headers={"Depth": "1", "Content-Type": "application/xml"},
+        data='<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop>'
+             '<d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>',
+        timeout=(5, 30), allow_redirects=False, stream=True)
+    try:
+        check_service_response(response)
+        xml_data = bytearray()
+        for chunk in response.iter_content(65536):
+            if len(xml_data) + len(chunk) > 1024 * 1024:
+                raise RuntimeError("Nextcloud folder listing exceeded 1 MB.")
+            xml_data.extend(chunk)
+        root = ET.fromstring(xml_data)
+    finally:
+        response.close()
+    namespace = {"d": "DAV:"}
+    folder_path = urlparse(url).path.rstrip("/") + "/"
+    candidates = []
+    for entry in root.findall("d:response", namespace):
+        href = entry.findtext("d:href", default="", namespaces=namespace)
+        path = unquote(urlparse(href).path).rstrip("/")
+        if not path or path.rstrip("/") == folder_path.rstrip("/"):
+            continue
+        if not path.startswith(folder_path):
+            continue
+        props = entry.find(".//d:prop", namespace)
+        if props is None or props.find("d:resourcetype/d:collection", namespace) is not None:
+            continue
+        name = path.rsplit("/", 1)[-1]
+        if name.lower().endswith((".txt", ".md", ".csv", ".json", ".log", ".pdf")):
+            candidates.append((name, path))
+    sources, consumed = [], 0
+    for name, path in candidates[:6]:
+        file_url = config["url"].rstrip("/") + path
+        download = requests.get(
+            file_url, auth=(config["username"], config["password"]),
+            timeout=(5, 30), allow_redirects=False, stream=True)
+        try:
+            check_service_response(download)
+            content = bytearray()
+            for chunk in download.iter_content(65536):
+                if len(content) + len(chunk) > 3 * 1024 * 1024:
+                    content.clear()
+                    log("Nextcloud file skipped: oversized input", name)
+                    break
+                content.extend(chunk)
+            if content and consumed + len(content) <= 8 * 1024 * 1024:
+                sources.append(source_from_file(name, bytes(content)))
+                consumed += len(content)
+        finally:
+            download.close()
+    return sources or [{"label": "Nextcloud folder " + folder,
+                        "text": "No supported text or PDF files were found.", "images": []}]
+
+
+def source_from_immich(config, query):
+    base = config["url"].rstrip("/")
+    headers = {"x-api-key": config["api_key"]}
+    response = requests.post(
+        base + "/api/search/smart", headers=headers,
+        json={"query": query[:200], "page": 1, "size": 6},
+        timeout=(5, 30), allow_redirects=False)
+    check_service_response(response)
+    result = response.json()
+    assets = result.get("assets", result)
+    items = assets.get("items", []) if isinstance(assets, dict) else assets
+    if not isinstance(items, list):
+        raise RuntimeError("Immich returned an unexpected smart-search response.")
+    if not items:
+        return {"label": "Immich photo search", "text": "No matching photos were found.",
+                "images": [], "immich_assets": []}
+    descriptions, images, candidates = [], [], []
+    for index, asset in enumerate(items[:6], 1):
+        exif = asset.get("exifInfo") or {}
+        people = ", ".join(p.get("name", "") for p in asset.get("people", []) if p.get("name"))
+        tags = ", ".join(t.get("name", "") for t in asset.get("tags", []) if t.get("name"))
+        details = [
+            f"Photo {index}: {asset.get('originalFileName') or asset.get('id', 'unknown')}",
+            f"Date: {asset.get('fileCreatedAt') or asset.get('createdAt') or 'unknown'}",
+            f"Description: {asset.get('description') or 'not available'}",
+            f"Location: {', '.join(x for x in (exif.get('city'), exif.get('state'), exif.get('country')) if x) or 'not available'}",
+            f"People: {people or 'not available'}",
+            f"Tags: {tags or 'not available'}",
+        ]
+        descriptions.append("\n".join(details))
+        asset_id = asset.get("id")
+        if asset_id and len(images) < 4:
+            try:
+                thumbnail = requests.get(
+                    f"{base}/api/assets/{asset_id}/thumbnail", headers=headers,
+                    params={"size": "preview"}, timeout=(5, 20), allow_redirects=False,
+                    stream=True)
+                try:
+                    check_service_response(thumbnail)
+                    if thumbnail.headers.get("Content-Type", "").startswith("image/"):
+                        content = bytearray()
+                        for chunk in thumbnail.iter_content(65536):
+                            if len(content) + len(chunk) > 5 * 1024 * 1024:
+                                content.clear()
+                                log("Immich thumbnail skipped: response exceeded 5 MB")
+                                break
+                            content.extend(chunk)
+                        if content:
+                            encoded = base64.b64encode(content).decode()
+                            images.append(encoded)
+                            candidates.append({"id": asset_id,
+                                               "description": asset.get("description") or "",
+                                               "image": encoded})
+                    else:
+                        log("Immich thumbnail skipped: unsupported response type")
+                finally:
+                    thumbnail.close()
+            except requests.RequestException as exc:
+                log("Immich thumbnail unavailable:", repr(exc))
+    return {"label": "Immich photo search", "text": "\n\n".join(descriptions),
+            "images": images, "immich_assets": candidates}
+
+
+def update_immich_descriptions(config, assets):
+    headers = {"x-api-key": config["api_key"]}
+    updated = 0
+    for asset in assets:
+        if asset.get("description", "").strip() or not asset.get("image") or not asset.get("id"):
+            continue
+        caption = chat(
+            "Write one concise, factual description of the visible photo. Do not guess "
+            "identities, locations, or events that are not clearly visible.",
+            VISION_MODEL, [asset["image"]], num_ctx=8192).strip()
+        if not caption:
+            continue
+        response = requests.put(
+            f"{config['url'].rstrip('/')}/api/assets/{quote(str(asset['id']), safe='')}",
+            headers=headers, json={"description": caption[:2000]},
+            timeout=(5, 30), allow_redirects=False)
+        check_service_response(response)
+        updated += 1
+    return updated
+
+
+def source_from_trilium(config, query):
+    response = requests.get(
+        config["url"].rstrip("/") + "/etapi/search",
+        headers={"Authorization": config["api_key"]},
+        params={"searchString": query[:200]},
+        timeout=(5, 30), allow_redirects=False)
+    check_service_response(response)
+    result = response.json()
+    items = (result if isinstance(result, list)
+             else result.get("results", result.get("notes", [])))
+    if not isinstance(items, list):
+        raise RuntimeError("Trilium returned an unexpected search response.")
+    if not items:
+        return [{"label": "Trilium search", "text": "No matching notes were found.", "images": []}]
+    sources = []
+    for item in items[:6]:
+        note_id = item.get("noteId") or item.get("id")
+        if not note_id:
+            continue
+        content_response = requests.get(
+            config["url"].rstrip("/") + "/etapi/notes/" + quote(str(note_id), safe="") + "/content",
+            headers={"Authorization": config["api_key"]},
+            timeout=(5, 30), allow_redirects=False)
+        check_service_response(content_response)
+        text = strip_html(content_response.text)
+        sources.append({"label": "Trilium note: " + str(item.get("title", note_id))[:150],
+                        "text": text[:5000], "images": []})
+    return sources or [{"label": "Trilium search", "text": "No readable matching notes were found.",
+                        "images": []}]
+
+
+def deliver_to_homeassistant(config, title, output):
+    response = requests.post(
+        config["url"].rstrip("/") + "/api/services/persistent_notification/create",
+        headers={"Authorization": "Bearer " + config["token"]},
+        json={"title": title[:200], "message": output[:4000]},
+        timeout=(5, 30), allow_redirects=False)
+    check_service_response(response)
+
+
+def deliver_to_nextcloud(config, title, output):
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    safe_title = re.sub(r"[^A-Za-z0-9._-]+", "-", title).strip("-")[:60] or "AI-task"
+    path = "/".join(part for part in
+                    (config.get("output_folder", "AI Results").strip("/"), f"{safe_title}-{stamp}.md")
+                    if part)
+    response = requests.put(
+        _nextcloud_url(config, path), auth=(config["username"], config["password"]),
+        data=output.encode(), headers={"Content-Type": "text/markdown; charset=utf-8"},
+        timeout=(5, 60), allow_redirects=False)
+    check_service_response(response)
+
+
+def deliver_to_trilium(config, title, output):
+    parent = config.get("parent_note_id", "").strip()
+    if not parent:
+        raise ValueError("Set the Trilium parent note ID in System settings before selecting it as an output.")
+    response = requests.post(
+        config["url"].rstrip("/") + "/etapi/create-note",
+        headers={"Authorization": config["api_key"]},
+        json={"parentNoteId": parent, "title": title[:200], "type": "text",
+              "mime": "text/html", "content": "<pre>" + html.escape(output) + "</pre>"},
+        timeout=(5, 30), allow_redirects=False)
+    check_service_response(response)
+
+
+def run_homeassistant_agent(config, prompt):
+    payload = {"text": prompt[:12000]}
+    if config.get("agent_id"):
+        payload["agent_id"] = config["agent_id"]
+    response = requests.post(
+        config["url"].rstrip("/") + "/api/conversation/process",
+        headers={"Authorization": "Bearer " + config["token"]},
+        json=payload, timeout=(5, 600), allow_redirects=False)
+    check_service_response(response)
+    result = response.json().get("response", {})
+    speech = result.get("speech", {}).get("plain", {}).get("speech")
+    if not speech:
+        speech = json.dumps(result, ensure_ascii=False)[:12000]
+    return str(speech)
+
+
+def _ocs_data(response):
+    check_service_response(response)
+    payload = response.json()
+    ocs = payload.get("ocs", payload)
+    meta = ocs.get("meta", {})
+    if meta and str(meta.get("status", "")).lower() not in ("ok", "200", "successful"):
+        raise RuntimeError(meta.get("message") or "Nextcloud Assistant returned an OCS error.")
+    return ocs.get("data", {})
+
+
+def run_nextcloud_assistant(config, prompt, run_id):
+    base = config["url"].rstrip("/") + "/ocs/v2.php/textprocessing"
+    headers = {"OCS-APIRequest": "true", "Accept": "application/json"}
+    response = requests.get(
+        base + "/tasktypes", auth=(config["username"], config["password"]),
+        headers=headers, timeout=(5, 30), allow_redirects=False)
+    task_types = _ocs_data(response)
+    if isinstance(task_types, dict):
+        task_types = task_types.get("taskTypes", task_types.get("types", []))
+    if not isinstance(task_types, list) or not task_types:
+        raise RuntimeError("Nextcloud Assistant has no available text-processing task types.")
+    available = {item.get("id") for item in task_types if isinstance(item, dict)}
+    task_type = config.get("task_type", "core:text2text")
+    if available and task_type not in available:
+        raise RuntimeError(f"Nextcloud Assistant task type is unavailable: {task_type}")
+    response = requests.post(
+        base + "/schedule", auth=(config["username"], config["password"]),
+        headers=headers,
+        data={"input": prompt[:12000], "type": task_type, "appId": "home_ai_hub",
+              "identifier": str(run_id)},
+        timeout=(5, 30), allow_redirects=False)
+    task = _ocs_data(response)
+    task_id = task.get("id")
+    if task_id is None:
+        raise RuntimeError("Nextcloud Assistant did not return a task ID.")
+    deadline = time.monotonic() + 1800
+    while time.monotonic() < deadline:
+        response = requests.get(
+            base + "/task/" + quote(str(task_id), safe=""),
+            auth=(config["username"], config["password"]), headers=headers,
+            timeout=(5, 30), allow_redirects=False)
+        task = _ocs_data(response)
+        status = task.get("status")
+        if status is None:
+            raise RuntimeError("Nextcloud Assistant returned a task without a status.")
+        status_text = str(status).upper()
+        if status_text in ("2", "STATUS_SUCCESSFUL", "SUCCESSFUL", "SUCCESS", "DONE"):
+            output = task.get("output")
+            if output is None:
+                raise RuntimeError("Nextcloud Assistant completed without an output.")
+            return str(output)
+        if status_text in ("3", "4", "STATUS_FAILED", "STATUS_CANCELLED", "FAILED", "CANCELLED"):
+            raise RuntimeError(task.get("errorMessage") or task.get("message")
+                               or f"Nextcloud Assistant task failed ({status_text}).")
+        time.sleep(3)
+    raise TimeoutError("Nextcloud Assistant task did not finish within 30 minutes.")
+
+
+def run_immich_jobs(config, query, job_names):
+    if not job_names or any(job_name not in IMMICH_JOB_NAMES for job_name in job_names):
+        raise ValueError("Select one or more supported Immich jobs.")
+    headers = {"x-api-key": config["api_key"]}
+    response = requests.post(
+        config["url"].rstrip("/") + "/api/search/smart", headers=headers,
+        json={"query": query[:200], "page": 1, "size": 100},
+        timeout=(5, 60), allow_redirects=False)
+    check_service_response(response)
+    result = response.json()
+    assets = result.get("assets", result)
+    items = assets.get("items", []) if isinstance(assets, dict) else assets
+    asset_ids = [item["id"] for item in items[:100]
+                 if isinstance(item, dict) and item.get("id")]
+    if not asset_ids:
+        return "Immich found no matching assets; no jobs were queued."
+    queued = []
+    for job_name in job_names:
+        response = requests.post(
+            config["url"].rstrip("/") + "/api/assets/jobs", headers=headers,
+            json={"assetIds": asset_ids, "name": job_name},
+            timeout=(5, 30), allow_redirects=False)
+        check_service_response(response)
+        queued.append(job_name)
+    return f"Queued Immich jobs ({', '.join(queued)}) for {len(asset_ids)} matching assets."
+
+
+def _mcp_response(response):
+    check_service_response(response)
+    content_type = response.headers.get("Content-Type", "")
+    if "json" in content_type:
+        return response.json()
+    messages = []
+    for line in response.text.splitlines():
+        if line.startswith("data:"):
+            data = line[5:].strip()
+            if data and data != "[DONE]":
+                messages.append(json.loads(data))
+    if not messages:
+        raise RuntimeError("Trilium MCP returned no JSON-RPC response.")
+    return messages[-1]
+
+
+def _mcp_post(config, method, params=None, request_id=None, session_id=None):
+    headers = {
+        "Authorization": config["api_key"],
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+    }
+    if session_id:
+        headers["Mcp-Session-Id"] = session_id
+    body = {"jsonrpc": "2.0", "method": method}
+    if request_id is not None:
+        body["id"] = request_id
+    if params is not None:
+        body["params"] = params
+    response = requests.post(config["url"], headers=headers, json=body,
+                             timeout=(5, 120), allow_redirects=False)
+    result = _mcp_response(response) if request_id is not None else None
+    return result, response.headers.get("Mcp-Session-Id", session_id)
+
+
+def _safe_trilium_tool(tool):
+    name = str(tool.get("name", ""))
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", name):
+        return False
+    lower = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name).lower()
+    if any(word in lower for word in ("delete", "remove", "rename", "move", "update",
+                                      "edit", "overwrite", "replace", "protect", "restore")):
+        return False
+    annotations = tool.get("annotations") or {}
+    if not isinstance(annotations, dict):
+        return False
+    if annotations.get("destructiveHint") is True:
+        return False
+    tokens = set(re.split(r"[_-]+", lower))
+    verbs = {"get", "search", "list", "read", "fetch", "create", "append", "add"}
+    if lower.split("_", 1)[0] in verbs or tokens.intersection(verbs):
+        return True
+    return annotations.get("readOnlyHint") is True and any(
+        lower.startswith(prefix) for prefix in ("get", "search", "list", "read", "fetch"))
+
+
+def run_trilium_mcp(config, prompt, model):
+    config = dict(config)
+    config["url"] = config.get("mcp_url") or config["url"]
+    initialize, session_id = _mcp_post(config, "initialize", {
+        "protocolVersion": "2024-11-05", "capabilities": {},
+        "clientInfo": {"name": "home-ai-hub", "version": "1.0"},
+    }, request_id=1)
+    if initialize.get("error"):
+        raise RuntimeError(initialize["error"].get("message", "Trilium MCP initialization failed."))
+    _mcp_post(config, "notifications/initialized", session_id=session_id)
+    listed, session_id = _mcp_post(config, "tools/list", {}, request_id=2,
+                                   session_id=session_id)
+    if listed.get("error"):
+        raise RuntimeError(listed["error"].get("message", "Could not list Trilium MCP tools."))
+    tool_result = listed.get("result") or {}
+    tools = tool_result.get("tools", []) if isinstance(tool_result, dict) else []
+    if not isinstance(tools, list):
+        raise RuntimeError("Trilium MCP returned an unexpected tool list.")
+    safe_tools = [tool for tool in tools if isinstance(tool, dict) and _safe_trilium_tool(tool)]
+    if not safe_tools:
+        raise RuntimeError("Trilium MCP exposed no safe read/create tools.")
+    ollama_tools = [{
+        "type": "function",
+        "function": {"name": tool["name"], "description": str(tool.get("description", ""))[:1000],
+                     "parameters": tool.get("inputSchema", {"type": "object", "properties": {}})},
+    } for tool in safe_tools]
+    allowed = {tool["name"] for tool in safe_tools}
+    messages = [
+        {"role": "system", "content": "Use the connected Trilium tools to complete the request. "
+         "You may search/read notes and create or append notes. Never delete, edit, move, or rename existing notes. "
+         "Do not claim an action succeeded unless a tool confirms it."},
+        {"role": "user", "content": prompt[:12000]},
+    ]
+    next_id, calls = 3, 0
+    while calls < 12:
+        response = requests.post(
+            f"{OLLAMA}/api/chat",
+            json={"model": model, "messages": messages, "tools": ollama_tools,
+                  "stream": False, "options": {"num_ctx": 16384, "temperature": 0.3}},
+            timeout=1800)
+        response.raise_for_status()
+        assistant = response.json().get("message", {})
+        messages.append(assistant)
+        tool_calls = assistant.get("tool_calls") or []
+        if not tool_calls:
+            return re.sub(r"(?s)<think>.*?</think>", "", assistant.get("content", "")).strip()
+        for call in tool_calls:
+            if calls >= 12:
+                break
+            function = call.get("function", {})
+            name = function.get("name", "")
+            arguments = function.get("arguments", {})
+            if name not in allowed or not isinstance(arguments, dict):
+                result_text = "Tool call rejected: tool is not in the allowed read/create list."
+            else:
+                try:
+                    result, session_id = _mcp_post(
+                        config, "tools/call", {"name": name, "arguments": arguments},
+                        request_id=next_id, session_id=session_id)
+                    next_id += 1
+                    if result.get("error"):
+                        result_text = result["error"].get("message", "Trilium tool failed.")
+                    else:
+                        result_text = json.dumps(result.get("result", {}), ensure_ascii=False)[:12000]
+                except Exception as exc:
+                    result_text = f"Tool call failed: {exc}"
+            messages.append({"role": "tool", "name": name, "content": result_text})
+            calls += 1
+    return "Stopped after 12 Trilium tool calls; review the requested work and run a smaller task."
+
+
 def build_prompt(preset, note, sources):
     parts = [preset["instruction"].strip()]
     if note.strip():
@@ -1025,12 +1704,13 @@ def text_as_html(text):
 
 
 # ---------- tasks (recipes, summaries, anything) ----------
-def run_task(rid, preset, note, urls, files, email):
+def run_task(rid, preset, note, urls, files, email, services=(), destinations=(),
+             nextcloud_path="", native_apps=(), immich_jobs=(), run_local_ai=True):
     def prog(t):
         update_run(rid, status="running", detail=t)
 
     try:
-        with pc_job(prog):
+        with pc_job(prog, require_ollama=(run_local_ai or "trilium" in native_apps)):
             prog("Collecting sources")
             all_urls = list(dict.fromkeys([u.strip() for u in urls if u.strip()] + URL_RE.findall(note)))[:5]
             sources = []
@@ -1039,18 +1719,89 @@ def run_task(rid, preset, note, urls, files, email):
                 sources.append(source_from_url(u, prog))
             for name, data in files:
                 sources.append(source_from_file(name, data))
+            account_id = (get_run(rid) or {}).get("account_id")
+            configured = get_services(account_id)
+            immich_assets = []
+            native_results = []
+            native_prompt = build_prompt(preset, note, [])
+            for app_name in native_apps:
+                config = configured.get(app_name, {})
+                prog(f"Running native {service_label(app_name)} AI task")
+                if app_name == "homeassistant":
+                    result = run_homeassistant_agent(config, native_prompt)
+                elif app_name == "nextcloud":
+                    result = run_nextcloud_assistant(config, native_prompt, rid)
+                elif app_name == "immich":
+                    result = run_immich_jobs(config, note, immich_jobs)
+                elif app_name == "trilium":
+                    result = run_trilium_mcp(config, native_prompt, TEXT_MODEL)
+                else:
+                    raise ValueError(f"Unsupported native AI app: {app_name}")
+                native_results.append({
+                    "label": service_label(app_name) + " native AI result",
+                    "text": result, "images": [],
+                })
+            for service in services:
+                config = configured.get(service, {})
+                prog(f"Working with {service_label(service)}")
+                if service == "homeassistant":
+                    sources.append(source_from_homeassistant(config, note))
+                elif service == "nextcloud":
+                    sources.extend(source_from_nextcloud(config, nextcloud_path))
+                elif service == "immich":
+                    source = source_from_immich(config, note)
+                    sources.append(source)
+                    immich_assets = source.get("immich_assets", [])
+                elif service == "trilium":
+                    sources.extend(source_from_trilium(config, note))
+            if "immich" in destinations and "immich" not in services:
+                source = source_from_immich(configured["immich"], note)
+                sources.append(source)
+                immich_assets = source.get("immich_assets", [])
             images = [im for s in sources for im in s["images"]][:12]
+            sources.extend(native_results)
             prompt = build_prompt(preset, note, sources)
             model = VISION_MODEL if images or preset.get("vision") else TEXT_MODEL
-            out = chat(prompt, model, images or None, num_ctx=16384)
-        update_run(rid, status="done", detail="", output=out)
+            if run_local_ai:
+                out = chat(prompt, model, images or None, num_ctx=16384)
+            elif native_results:
+                out = "\n\n".join(f"{result['label']}:\n{result['text']}"
+                                  for result in native_results)
+            else:
+                raise ValueError("Enable local AI or select a native app AI task.")
+            if not out.strip():
+                raise RuntimeError("The selected AI task returned an empty result.")
+            update_run(rid, status="running", detail="", output=out)
+            immich_count = None
+            if "immich" in destinations:
+                prog("Adding missing Immich photo descriptions")
+                immich_count = update_immich_descriptions(configured["immich"], immich_assets)
+        initial_detail = (f"Added descriptions to {immich_count} Immich photos"
+                          if immich_count else "")
+        update_run(rid, status="done", detail=initial_detail, output=out)
+        delivery_errors = []
+        account_id = (get_run(rid) or {}).get("account_id")
+        configured = get_services(account_id)
+        for destination in destinations:
+            try:
+                title = (get_run(rid) or {}).get("title", "AI task")
+                if destination == "homeassistant":
+                    deliver_to_homeassistant(configured[destination], title, out)
+                elif destination == "nextcloud":
+                    deliver_to_nextcloud(configured[destination], title, out)
+                elif destination == "trilium":
+                    deliver_to_trilium(configured[destination], title, out)
+            except Exception as e:
+                delivery_errors.append(f"{service_label(destination)}: {e}")
         if email:
             try:
                 r = get_run(rid)
                 send_email(r["title"], out, text_as_html(out), account_id=r.get("account_id"))
-                update_run(rid, emailed=1, detail="Emailed")
+                update_run(rid, emailed=1)
             except Exception as e:
-                update_run(rid, detail=f"Email failed: {e}")
+                delivery_errors.append(f"Email: {e}")
+        if delivery_errors:
+            update_run(rid, status="error", detail=("Delivery failed: " + "; ".join(delivery_errors))[:500])
     except Exception as e:
         log("task failed:", repr(e))
         update_run(rid, status="error", detail=str(e)[:500])
@@ -1069,13 +1820,69 @@ def run_chat(rid, messages):
         update_run(rid, status="error", detail=str(e)[:500])
 
 
-def enqueue_task(preset_id, note, urls, files, email, title=None, account_id=None):
+def enqueue_task(preset_id, note, urls, files, email, title=None, account_id=None,
+                 services=(), destinations=(), nextcloud_path="", native_apps=(),
+                 immich_jobs=(), run_local_ai=True):
     preset = next((p for p in get_presets(account_id) if p["id"] == preset_id), None)
     if not preset:
         raise ValueError("Unknown preset")
+    if not isinstance(services, (list, tuple)) or any(s not in SERVICE_NAMES for s in services):
+        raise ValueError("Select valid AI service sources.")
+    services = tuple(dict.fromkeys(services))
+    if not isinstance(destinations, (list, tuple)) or any(
+            target not in SERVICE_DESTINATIONS for target in destinations):
+        raise ValueError("Select valid result destinations.")
+    destinations = tuple(dict.fromkeys(destinations))
+    if not isinstance(native_apps, (list, tuple)) or any(
+            name not in SERVICE_NAMES for name in native_apps):
+        raise ValueError("Select valid native AI apps.")
+    native_apps = tuple(dict.fromkeys(native_apps))
+    if not isinstance(immich_jobs, (list, tuple)) or any(
+            job not in IMMICH_JOB_NAMES for job in immich_jobs):
+        raise ValueError("Select valid Immich jobs.")
+    immich_jobs = tuple(dict.fromkeys(immich_jobs))
+    if immich_jobs and "immich" not in native_apps:
+        raise ValueError("Select the Immich native task to use Immich jobs.")
+    if not isinstance(run_local_ai, bool):
+        raise ValueError("Run local AI must be a boolean.")
+    if (services or destinations or native_apps) and not str(note or "").strip():
+        raise ValueError("Add a task request when using connected services.")
+    if "immich" in native_apps and not immich_jobs:
+        raise ValueError("Choose at least one Immich job.")
+    if not run_local_ai and not native_apps:
+        raise ValueError("Enable local AI or select a native app AI task.")
+    if not run_local_ai and (services or urls or files):
+        raise ValueError("Connected data sources, links, and files require the hub's local AI model.")
+    if not run_local_ai and "trilium" in native_apps:
+        raise ValueError("Trilium MCP requires the hub's local AI model.")
+    if not run_local_ai and "immich" in destinations:
+        raise ValueError("Immich photo descriptions require the hub's local AI model.")
+    configured = get_services(account_id)
+    for service in services:
+        if not public_services(account_id)[service]["configured"]:
+            raise ValueError(f"{service_label(service)} is not configured in System settings.")
+    for destination in destinations:
+        if not public_services(account_id)[destination]["configured"]:
+            raise ValueError(f"{service_label(destination)} is not configured in System settings.")
+    if "nextcloud" in services and not str(nextcloud_path or "").strip():
+        raise ValueError("Enter a Nextcloud source folder.")
+    if ("nextcloud" in services and "nextcloud" in destinations
+            and str(nextcloud_path).strip().strip("/").casefold()
+            == configured["nextcloud"].get("output_folder", "").strip("/").casefold()):
+        raise ValueError("Use different Nextcloud source and result folders to avoid reprocessing generated reports.")
+    if "nextcloud" in services:
+        _nextcloud_url(configured["nextcloud"], nextcloud_path)
+    if "trilium" in destinations and not configured.get("trilium", {}).get("parent_note_id"):
+        raise ValueError("Set the Trilium parent note ID in System settings.")
+    for service in native_apps:
+        if not public_services(account_id)[service]["configured"]:
+            raise ValueError(f"{service_label(service)} is not configured in System settings.")
+    if "trilium" in native_apps and not configured.get("trilium", {}).get("mcp_url"):
+        raise ValueError("Set the Trilium MCP server URL in System settings.")
     first_line = note.strip().split("\n")[0][:50] if note.strip() else ""
     rid = new_run("task", title or (preset["name"] + (": " + first_line if first_line else "")), account_id=account_id)
-    put_job(("task", rid, preset, note, urls, files, email))
+    put_job(("task", rid, preset, note, urls, files, email, services, destinations,
+             nextcloud_path, native_apps, immich_jobs, run_local_ai))
     return rid
 
 
@@ -1414,8 +2221,15 @@ def tick(now=None):
             due = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
             if now.weekday() in sc["days"] and due <= now <= due + grace and sc.get("last_run") != today:
                 try:
-                    enqueue_task(sc["preset_id"], sc.get("note", ""), sc.get("urls", []), [], True,
-                                 title=sc["name"], account_id=aid)
+                    enqueue_task(sc["preset_id"], sc.get("note", ""), sc.get("urls", []), [],
+                                 sc.get("email", True),
+                                 title=sc["name"], account_id=aid,
+                                 services=sc.get("services", []),
+                                 destinations=sc.get("destinations", []),
+                                 nextcloud_path=sc.get("nextcloud_path", ""),
+                                 native_apps=sc.get("native_apps", []),
+                                 immich_jobs=sc.get("immich_jobs", []),
+                                 run_local_ai=sc.get("run_local_ai", True))
                     with _cfg_lock:
                         items = get_schedules(aid)
                         for item in items:
@@ -1474,6 +2288,7 @@ def init():
     legacy = {
         "briefing": kv_get("briefing"),
         "general": kv_get("general"),
+        "services": kv_get("services"),
         "presets": kv_get("presets"),
         "schedules": kv_get("schedules"),
     }
