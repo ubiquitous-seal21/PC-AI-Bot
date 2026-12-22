@@ -84,6 +84,57 @@ class AppRouteTests(unittest.TestCase):
         current = self.client.get("/api/state")
         self.assertIn("Own failure", [r["title"] for r in current.json["recent_errors"]])
 
+    def test_local_service_route_saves_credentials_without_returning_them(self):
+        response = self.client.put("/api/services", headers={"X-Hub": "1"}, json={
+            "immich": {"url": "http://immich:2283", "api_key": "do-not-return"},
+            "homeassistant": {"url": "http://ha:8123", "token": "also-secret",
+                              "agent_id": "conversation.home"},
+            "nextcloud": {"url": "http://cloud", "username": "alice", "password": "app-pass",
+                          "task_type": "core:text2text"},
+            "trilium": {"url": "http://trilium:8080", "api_key": "trilium-secret",
+                        "mcp_url": "http://trilium:37740/mcp"},
+        })
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertTrue(response.json["services"]["immich"]["configured"])
+        self.assertNotIn("api_key", response.json["services"]["immich"])
+
+        state = self.client.get("/api/state")
+        self.assertTrue(state.json["services"]["immich"]["configured"])
+        self.assertNotIn("do-not-return", state.get_data(as_text=True))
+        self.assertNotIn("also-secret", state.get_data(as_text=True))
+        self.assertNotIn("trilium-secret", state.get_data(as_text=True))
+        self.assertEqual(state.json["services"]["homeassistant"]["agent_id"],
+                         "conversation.home")
+        self.assertEqual(state.json["services"]["nextcloud"]["task_type"], "core:text2text")
+        self.assertEqual(state.json["services"]["trilium"]["mcp_url"],
+                         "http://trilium:37740/mcp")
+
+    def test_task_route_forwards_selected_local_services(self):
+        with patch.object(self.hub.E, "enqueue_task", return_value=123) as enqueue:
+            response = self.client.post("/api/task", headers={"X-Hub": "1"}, data={
+                "preset_id": "ask", "note": "Find a photo of a dog",
+                "services": ["immich", "homeassistant"],
+                "destinations": ["homeassistant"],
+                "nextcloud_path": "Documents/AI",
+            })
+        self.assertEqual(response.status_code, 200, response.json)
+        enqueue.assert_called_once_with("ask", "Find a photo of a dog", [], [], False,
+                                        account_id=self.account_id,
+                                        services=["immich", "homeassistant"],
+                                        destinations=["homeassistant"],
+                                        nextcloud_path="Documents/AI")
+
+    def test_schedule_route_forwards_native_app_dispatch_settings(self):
+        payload = {
+            "preset_id": "ask", "time": "02:00", "days": [0],
+            "note": "Night task", "native_apps": ["immich"],
+            "immich_jobs": ["refresh-faces"], "run_local_ai": False,
+        }
+        with patch.object(self.hub.E, "save_schedule", return_value={"id": "scheduled"}) as save:
+            response = self.client.post("/api/schedules", headers={"X-Hub": "1"}, json=payload)
+        self.assertEqual(response.status_code, 200, response.json)
+        save.assert_called_once_with(payload, self.account_id)
+
 
 if __name__ == "__main__":
     unittest.main()
