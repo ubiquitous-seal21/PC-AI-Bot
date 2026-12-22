@@ -15,6 +15,7 @@ if len(PASSWORD) < 8:
     raise SystemExit("Set HUB_PASSWORD in .env (at least 8 characters).")
 ACCOUNT_NAME = os.environ.get("HUB_ACCOUNT_NAME", "admin").strip() or "admin"
 MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "40"))
+HUB_STARTED_AT = time.time()
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
@@ -150,9 +151,17 @@ def state():
                     "general": {"recipients": ", ".join(E.get_recipients(aid)) if (E.MAIL_TO or general.get("recipients")) else ""},
                     "presets": E.get_presets(aid), "schedules": E.get_schedules(aid),
                     "status": E.system_status(aid),
-                    "job_queue": Q.counts(),
+                    "job_queue": {**Q.counts(), "worker_online": Q.worker_online(),
+                                  "worker_seen": Q._worker_seen or None},
                     "recent_errors": E.recent_errors(aid),
-                    "uploads_mb": MAX_UPLOAD_MB})
+                    "uploads_mb": MAX_UPLOAD_MB,
+                    "hub_started_at": HUB_STARTED_AT})
+
+
+@app.delete("/api/recent-errors")
+def clear_recent_errors():
+    E.clear_recent_errors(current_account_id())
+    return ok()
 
 
 @app.put("/api/briefing/settings")
@@ -187,6 +196,12 @@ def build():
 @app.get("/api/runs")
 def runs():
     return jsonify(E.list_runs(request.args.get("kind"), 60, current_account_id()))
+
+
+@app.delete("/api/runs")
+def clear_run_history():
+    E.clear_run_history(current_account_id())
+    return ok()
 
 
 @app.get("/api/runs/<int:rid>")
@@ -226,12 +241,16 @@ def task():
     note = f.get("note", "")
     services = [s for s in f.getlist("services") if s]
     destinations = [s for s in f.getlist("destinations") if s]
+    native_apps = [s for s in f.getlist("native_apps") if s]
+    immich_jobs = [s for s in f.getlist("immich_jobs") if s]
     if not (urls or files or note.strip()):
         return err("Add a link, a file or some text first.")
     try:
         rid = E.enqueue_task(f.get("preset_id", "ask"), note, urls, files, f.get("email") == "1",
                              account_id=current_account_id(), services=services,
-                             destinations=destinations, nextcloud_path=f.get("nextcloud_path", ""))
+                             destinations=destinations, nextcloud_path=f.get("nextcloud_path", ""),
+                             native_apps=native_apps, immich_jobs=immich_jobs,
+                             run_local_ai=f.get("run_local_ai", "1") != "0")
         return ok(id=rid)
     except ValueError as e:
         return err(str(e))

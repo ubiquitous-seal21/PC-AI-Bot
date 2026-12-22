@@ -3,11 +3,15 @@
 The hub stores jobs in `data/jobs.db` and sends Wake-on-LAN. A worker on the PC
 asks for work, so the PC needs no inbound port for the queue.
 
-Use the dashboard's **Queue** tab to queue questions, turn on nightly Immich
-photo descriptions, and retry or delete jobs. The worker calls Ollama on its own
-PC. **Scheduled** tasks with Home Assistant, Nextcloud or Trilium run on the
-queue when **Run on the PC queue** is ticked. Linkding tagging is set up on the
-Queue tab. The Immich API key needs `asset.read`, `asset.view` and `asset.update`.
+Use **Ask** to chat, run work immediately, queue it for the PC, or create a
+recurring task. The **Automations** page brings schedules and queued work
+together; use **Open** on a running job to follow its response in Ask. Queued
+requests can include links, connected services, and files up to 15 MB total.
+The worker calls Ollama on its own PC. Scheduled work can use connected sources
+and links; app-native actions and Immich caption delivery must run on the hub.
+Nightly Immich photo descriptions and Linkding bookmark tagging are configured
+under PC worker maintenance. The Immich API key needs `asset.read`, `asset.view`
+and `asset.update`.
 
 ## 1. Test power control (Phase 1)
 
@@ -57,7 +61,5 @@ is requeued and picked up again.
 - Stopping the worker normally returns its job without counting a failure.
 - The hub's **Pause AI** switch also pauses the queue.
 
-## Not built yet
-
-File upload, Whisper, game detection, automatic suspend and "keep awake".
+Whisper, game detection, automatic suspend and "keep awake" are not built yet.
 Until automatic suspend exists, a PC woken by the queue stays on.

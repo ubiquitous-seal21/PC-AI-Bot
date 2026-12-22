@@ -84,6 +84,35 @@ class AppRouteTests(unittest.TestCase):
         current = self.client.get("/api/state")
         self.assertIn("Own failure", [r["title"] for r in current.json["recent_errors"]])
 
+    def test_recent_errors_can_be_cleared_without_deleting_history(self):
+        run_id = self.hub.E.new_run("task", "Dismissible failure", account_id=self.account_id)
+        self.hub.E.update_run(run_id, status="error", detail="expected")
+        cleared = self.client.delete("/api/recent-errors", headers={"X-Hub": "1"})
+        self.assertEqual(cleared.status_code, 200, cleared.json)
+        state = self.client.get("/api/state")
+        self.assertNotIn("Dismissible failure", [r["title"] for r in state.json["recent_errors"]])
+        self.assertIsNotNone(self.hub.E.get_run(run_id, self.account_id))
+
+        later_id = self.hub.E.new_run("task", "New failure", account_id=self.account_id)
+        self.hub.E.update_run(later_id, status="error", detail="later")
+        state = self.client.get("/api/state")
+        self.assertIn("New failure", [r["title"] for r in state.json["recent_errors"]])
+
+    def test_run_history_clear_hides_old_runs_but_keeps_active_runs(self):
+        old_id = self.hub.E.new_run("task", "Old result", account_id=self.account_id)
+        self.hub.E.update_run(old_id, status="done", output="kept")
+        active_id = self.hub.E.new_run("task", "Active result", account_id=self.account_id)
+
+        cleared = self.client.delete("/api/runs", headers={"X-Hub": "1"})
+
+        self.assertEqual(cleared.status_code, 200, cleared.json)
+        visible = self.hub.E.list_runs(account_id=self.account_id)
+        self.assertEqual([run["id"] for run in visible], [active_id])
+        self.assertEqual(self.hub.E.get_run(old_id, self.account_id)["output"], "kept")
+        new_id = self.hub.E.new_run("task", "New result", account_id=self.account_id)
+        self.assertEqual([run["id"] for run in self.hub.E.list_runs(account_id=self.account_id)],
+                         [new_id, active_id])
+
     def test_local_service_route_saves_credentials_without_returning_them(self):
         response = self.client.put("/api/services", headers={"X-Hub": "1"}, json={
             "immich": {"url": "http://immich:2283", "api_key": "do-not-return"},
@@ -122,7 +151,8 @@ class AppRouteTests(unittest.TestCase):
                                         account_id=self.account_id,
                                         services=["immich", "homeassistant"],
                                         destinations=["homeassistant"],
-                                        nextcloud_path="Documents/AI")
+                                        nextcloud_path="Documents/AI",
+                                        native_apps=[], immich_jobs=[], run_local_ai=True)
 
     def test_schedule_route_forwards_native_app_dispatch_settings(self):
         payload = {

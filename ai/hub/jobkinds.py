@@ -113,7 +113,15 @@ def apply(job_type, payload, result):
 def _task_request(payload):
     configured = E.get_services(payload["account_id"])
     note, sources = payload["note"], []
-    for service in payload["services"]:
+    for url in payload.get("urls", []):
+        sources.append(E.source_from_url(url, lambda _message: None))
+    for file in payload.get("files", []):
+        try:
+            content = base64.b64decode(file["data"], validate=True)
+        except (KeyError, ValueError) as error:
+            raise RuntimeError("A queued attachment could not be decoded.") from error
+        sources.append(E.source_from_file(file.get("name", "attachment"), content))
+    for service in payload.get("services", []):
         config = configured.get(service) or {}
         if not config.get("url"):
             raise RuntimeError(f"{E.service_label(service)} is not connected.")
@@ -122,9 +130,14 @@ def _task_request(payload):
         elif service == "nextcloud":
             sources.extend(E.source_from_nextcloud(config, payload["nextcloud_path"]))
         elif service == "trilium":
-            sources.extend(E.source_from_trilium(config, payload["trilium_query"] or note))
+            sources.extend(E.source_from_trilium(config, payload.get("trilium_query") or note))
+        elif service == "immich":
+            source = E.source_from_immich(config, note)
+            sources.append(source)
     prompt = E.build_prompt({"instruction": payload["instruction"]}, note, sources)
-    return {"model": E.TEXT_MODEL, "prompt": prompt, "images": [], "num_ctx": 16384}
+    images = [image for source in sources for image in source.get("images", [])][:12]
+    return {"model": E.VISION_MODEL if images else E.TEXT_MODEL,
+            "prompt": prompt, "images": images, "num_ctx": 16384}
 
 
 def _deliver(payload, text):

@@ -4,6 +4,7 @@ queued -> running -> done / failed. A running job whose heartbeat stops is reque
 and after MAX_FAILURES it is marked failed and an ntfy alert is sent.
 """
 import datetime
+import base64
 import hmac
 import json
 import os
@@ -43,7 +44,7 @@ CREATE TABLE IF NOT EXISTS jobs(
   result TEXT, error TEXT)""")
 _columns = {r["name"] for r in _db.execute("PRAGMA table_info(jobs)")}
 for _name, _kind in (("title", "TEXT"), ("key", "TEXT"), ("account_id", "INTEGER"),
-                     ("not_before", "REAL NOT NULL DEFAULT 0")):
+                     ("not_before", "REAL NOT NULL DEFAULT 0"), ("progress", "TEXT")):
     if _name not in _columns:
         _db.execute(f"ALTER TABLE jobs ADD COLUMN {_name} {_kind}")
 _db.commit()
@@ -149,7 +150,7 @@ def complete(job_id, lease, result=None, apply=True):
             return True
         if not _owned(job_id, lease):
             return False
-        _query("UPDATE jobs SET status='done', result=?, error=NULL, finished=? WHERE id=?",
+        _query("UPDATE jobs SET status='done', result=?, progress=NULL, error=NULL, finished=? WHERE id=?",
                (json.dumps(result), time.time(), job_id))
     return True
 
@@ -159,7 +160,7 @@ def release(job_id, lease):
     with _lock:
         if not _owned(job_id, lease):
             return False
-        _query("UPDATE jobs SET status='queued', lease=NULL WHERE id=?", (job_id,))
+        _query("UPDATE jobs SET status='queued', lease=NULL, progress=NULL WHERE id=?", (job_id,))
     return True
 
 
@@ -179,7 +180,7 @@ def _record_failure(job_id, error):
     job = _query("SELECT type,failures FROM jobs WHERE id=?", (job_id,))[0]
     failures = job["failures"] + 1
     done = failures >= MAX_FAILURES
-    _query("UPDATE jobs SET status=?, failures=?, error=?, lease=NULL, finished=? WHERE id=?",
+    _query("UPDATE jobs SET status=?, failures=?, error=?, lease=NULL, finished=?, progress=NULL WHERE id=?",
            ("failed" if done else "queued", failures, error, time.time() if done else None, job_id))
     return f"Job {job_id} ({job['type']}) failed {failures} times: {error[:300]}" if done else None
 
@@ -245,7 +246,7 @@ def counts():
 
 def list_jobs(account_id, limit=100):
     """Jobs this account may see: its own plus those submitted with the API token."""
-    return _query("SELECT id,title,status,urgent,failures,created,finished,result,error FROM jobs "
+    return _query("SELECT id,title,status,urgent,failures,created,finished,result,progress,error FROM jobs "
                   "WHERE account_id=? OR account_id IS NULL "
                   "ORDER BY status='running' DESC, status='failed' DESC, id DESC LIMIT ?",
                   (account_id, limit))
@@ -253,7 +254,7 @@ def list_jobs(account_id, limit=100):
 
 def retry(job_id, account_id):
     with _lock:
-        _query("UPDATE jobs SET status='queued', failures=0, error=NULL, finished=NULL, not_before=0, "
+        _query("UPDATE jobs SET status='queued', failures=0, error=NULL, progress=NULL, finished=NULL, not_before=0, "
                "urgent=1 WHERE id=? AND status='failed' AND (account_id=? OR account_id IS NULL)",
                (job_id, account_id))
 
@@ -299,6 +300,7 @@ def queue_schedule(schedule, account_id):
     return submit("task", {
         "account_id": account_id, "title": schedule["name"], "instruction": preset["instruction"],
         "note": schedule.get("note", ""), "services": schedule.get("services", []),
+        "urls": schedule.get("urls", []),
         "destinations": schedule.get("destinations", []),
         "nextcloud_path": schedule.get("nextcloud_path", ""),
         "trilium_query": schedule.get("trilium_query", ""), "email": schedule.get("email", False),
@@ -384,12 +386,68 @@ def ui_list():
 
 @ui.post("")
 def ui_ask():
-    data = request.get_json(silent=True) or {}
-    prompt = str(data.get("prompt", "")).strip()[:8000]
+    form_upload = not request.is_json
+    data = request.form if form_upload else (request.get_json(silent=True) or {})
+    prompt = str(data.get("prompt", data.get("note", ""))).strip()[:8000]
     if not prompt:
         return jsonify(ok=False, error="Enter a question or task."), 400
-    jid = submit("ask", {"prompt": prompt}, data.get("urgent") is True,
-                 title="Ask: " + prompt.splitlines()[0][:60], account_id=_account())
+    raw_urls = data.getlist("urls") if form_upload else data.get("urls", [])
+    if form_upload:
+        raw_urls = [url for entry in raw_urls for url in entry.splitlines()]
+    services = data.getlist("services") if form_upload else data.get("services", [])
+    destinations = data.getlist("destinations") if form_upload else data.get("destinations", [])
+    native_apps = data.getlist("native_apps") if form_upload else data.get("native_apps", [])
+    immich_jobs = data.getlist("immich_jobs") if form_upload else data.get("immich_jobs", [])
+    if not isinstance(raw_urls, list) or any(not isinstance(url, str) for url in raw_urls):
+        return jsonify(ok=False, error="Queue links must be a list of text URLs."), 400
+    if not isinstance(services, list) or any(service not in E.SERVICE_NAMES for service in services):
+        return jsonify(ok=False, error="Select valid AI service sources."), 400
+    queue_destinations = ("homeassistant", "nextcloud", "trilium")
+    if not isinstance(destinations, list) or any(target not in queue_destinations for target in destinations):
+        return jsonify(ok=False, error="The PC queue supports Home Assistant, Nextcloud, and Trilium results."), 400
+    if native_apps or immich_jobs:
+        return jsonify(ok=False, error="App-native AI actions are available with Run now or Schedule on the hub, not in the PC queue."), 400
+    urls = list(dict.fromkeys(url.strip() for url in raw_urls if url.strip()))[:5]
+    services = list(dict.fromkeys(services))
+    destinations = list(dict.fromkeys(destinations))
+    account_id = _account()
+    configured = E.public_services(account_id)
+    for service in set(services + destinations):
+        if not configured[service]["configured"]:
+            return jsonify(ok=False, error=f"{E.service_label(service)} is not configured in Settings."), 400
+    nextcloud_path = str(data.get("nextcloud_path", "")).strip()
+    if "nextcloud" in services and not nextcloud_path:
+        return jsonify(ok=False, error="Enter a Nextcloud source folder."), 400
+    if "nextcloud" in destinations and not E.get_services(account_id).get("nextcloud", {}).get("output_folder"):
+        return jsonify(ok=False, error="Set the Nextcloud result folder in Settings."), 400
+    if "trilium" in destinations and not E.get_services(account_id).get("trilium", {}).get("parent_note_id"):
+        return jsonify(ok=False, error="Set the Trilium parent note ID in Settings."), 400
+    preset_id = str(data.get("preset_id", "ask"))
+    preset = next((p for p in E.get_presets(account_id) if p["id"] == preset_id), None)
+    if not preset:
+        return jsonify(ok=False, error="Choose an available instruction preset."), 400
+    files = []
+    total_bytes = 0
+    if form_upload:
+        for upload in request.files.getlist("files"):
+            if not upload.filename:
+                continue
+            content = upload.read()
+            total_bytes += len(content)
+            if total_bytes > 15 * 1024 * 1024:
+                return jsonify(ok=False, error="PC queue attachments must total 15 MB or less."), 413
+            files.append({"name": os.path.basename(upload.filename),
+                          "data": base64.b64encode(content).decode("ascii")})
+    title = "Ask: " + prompt.splitlines()[0][:60]
+    payload = {
+        "account_id": account_id, "title": title, "instruction": preset["instruction"],
+        "note": prompt, "urls": urls, "files": files, "services": services,
+        "destinations": destinations, "nextcloud_path": nextcloud_path,
+        "trilium_query": prompt, "email": data.get("email") == "1" if form_upload else data.get("email") is True,
+    }
+    urgent = data.get("urgent") in ("1", "true", "True") if form_upload else data.get("urgent") is True
+    jid = submit("task", payload, urgent,
+                 title=title, account_id=account_id)
     return jsonify(ok=True, id=jid)
 
 
@@ -520,6 +578,19 @@ def claim_route():
 @api.post("/jobs/<int:job_id>/heartbeat")
 def heartbeat_route(job_id):
     return _owned_reply(heartbeat(job_id, str(_body().get("lease", ""))))
+
+
+@api.post("/jobs/<int:job_id>/progress")
+def progress_route(job_id):
+    data = _body()
+    progress = data.get("progress")
+    if not isinstance(progress, str):
+        return jsonify(error="Progress must be text."), 400
+    with _lock:
+        if not _owned(job_id, str(data.get("lease", ""))):
+            return jsonify(error="Lease lost."), 409
+        _query("UPDATE jobs SET progress=? WHERE id=?", (progress[-30000:], job_id))
+    return jsonify(ok=True)
 
 
 @api.post("/jobs/<int:job_id>/complete")

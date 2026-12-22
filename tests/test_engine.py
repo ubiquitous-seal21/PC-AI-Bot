@@ -368,6 +368,35 @@ class EngineSafetyTests(unittest.TestCase):
         self.assertEqual(result, "Reply")
         self.assertEqual(post.call_args.kwargs["json"]["messages"], messages)
 
+    def test_chat_streams_visible_output_without_exposing_thinking(self):
+        class StreamResponse:
+            def __init__(self):
+                self.lines = [
+                    b'{"message":{"content":"Hello "}}',
+                    b'{"message":{"content":"<thi"}}',
+                    b'{"message":{"content":"nk>private</think>world"}}',
+                ]
+                self.closed = False
+
+            def raise_for_status(self):
+                pass
+
+            def iter_lines(self, decode_unicode=True):
+                return iter(self.lines)
+
+            def close(self):
+                self.closed = True
+
+        response = StreamResponse()
+        updates = []
+        with patch.object(self.e.requests, "post", return_value=response) as post:
+            result = self.e.chat("Prompt", self.e.TEXT_MODEL, on_update=updates.append)
+        self.assertEqual(result, "Hello world")
+        self.assertNotIn("private", " ".join(updates))
+        self.assertEqual(updates[-1], "Hello world")
+        self.assertTrue(response.closed)
+        self.assertTrue(post.call_args.kwargs["json"]["stream"])
+
     def test_clean_briefing_rejects_bad_values(self):
         settings = self.e.clean_briefing({
             "deliver_time": "99:99",
