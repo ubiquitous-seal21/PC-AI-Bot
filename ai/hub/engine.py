@@ -657,6 +657,7 @@ _job_lock = threading.Lock()
 _job_ready = threading.Event()
 _power_lock = threading.Lock()
 _health_lock = threading.Lock()
+power_blockers = []  # callables; any True keeps the PC on
 _health = {"pc_up": None, "pc_on": None, "active_sessions": None,
            "session_check_ok": False, "session_state": "unknown", "checked": None}
 
@@ -968,7 +969,7 @@ def power_off_if_idle():
                 idle = (state["busy"] == 0 and not state["worker_busy"] and jobs.empty()
                         and time.time() - state["last"] > IDLE_OFF_MIN * 60)
                 woke = state["we_woke"]
-        if idle and woke and power_off_pc_if_idle():
+        if idle and woke and not any(blocks() for blocks in power_blockers) and power_off_pc_if_idle():
             with _lock:
                 state["we_woke"] = False
             return True

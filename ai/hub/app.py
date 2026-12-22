@@ -8,6 +8,7 @@ import time
 from flask import Flask, jsonify, request, send_from_directory, session
 
 import engine as E
+import jobqueue as Q
 
 PASSWORD = os.environ.get("HUB_PASSWORD", "")
 if len(PASSWORD) < 8:
@@ -22,6 +23,7 @@ app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SECURE"] = os.environ.get("HUB_COOKIE_SECURE", "false").lower() in ("1", "true", "yes")
 app.config["PERMANENT_SESSION_LIFETIME"] = datetime.timedelta(hours=12)
 app.secret_key = hashlib.sha256(("hub-session|" + PASSWORD).encode()).digest()
+app.register_blueprint(Q.api)
 
 _fails = {}
 _fail_lock = threading.Lock()
@@ -43,6 +45,8 @@ def upload_too_large(_):
 @app.before_request
 def guard():
     p = request.path
+    if p.startswith("/api/queue/"):
+        return None  # bearer token, checked by the queue blueprint
     if p in ("/", "/api/login") or p == "/favicon.ico":
         return None
     account_id = session.get("account_id")
@@ -317,7 +321,8 @@ def chat():
 def main():
     from waitress import serve
     E.init()
-    for fn in (E.worker_loop, E.scheduler_loop, E.idle_loop, E.health_loop):
+    Q.init()
+    for fn in (E.worker_loop, E.scheduler_loop, E.idle_loop, E.health_loop, Q.loop):
         threading.Thread(target=fn, daemon=True).start()
     E.log("hub started on port", os.environ.get("PORT", "8088"))
     serve(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8088")), threads=8)

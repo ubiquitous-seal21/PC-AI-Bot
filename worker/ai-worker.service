@@ -1,0 +1,14 @@
+[Unit]
+Description=PC-AI-Bot queue worker
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -u /opt/ai-worker/worker.py
+EnvironmentFile=/etc/ai-worker.env
+DynamicUser=yes
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

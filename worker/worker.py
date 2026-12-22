@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""PC-side worker: asks the hub for a job, runs it, returns the result.
+
+Outbound connections only. Standard library only.
+"""
+import json
+import os
+import signal
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+HUB_URL = os.environ.get("HUB_URL", "").rstrip("/")
+TOKEN = os.environ.get("QUEUE_TOKEN", "")
+POLL = float(os.environ.get("POLL_SECONDS", "5"))
+HEARTBEAT = float(os.environ.get("HEARTBEAT_SECONDS", "10"))
+
+stop = threading.Event()
+
+
+def log(*a):
+    print(*a, flush=True)
+
+
+def post(path, body=None):
+    """Return (status, parsed JSON or None). Status 0 means the hub was unreachable."""
+    req = urllib.request.Request(
+        HUB_URL + "/api/queue/" + path, data=json.dumps(body or {}).encode(), method="POST",
+        headers={"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = r.read()
+            return r.status, json.loads(data) if data else None
+    except urllib.error.HTTPError as e:
+        return e.code, None
+    except (OSError, ValueError) as e:
+        log("hub unreachable:", e)
+        return 0, None
+
+
+def run_dummy(payload, cancel):
+    seconds = float(payload.get("seconds", 5))
+    if cancel.wait(seconds):
+        return None
+    if payload.get("fail"):
+        raise RuntimeError("dummy job asked to fail")
+    return {"slept": seconds}
+
+
+HANDLERS = {"dummy": run_dummy}
+
+
+def work(job):
+    cancel, outcome = threading.Event(), {}
+
+    def target():
+        try:
+            outcome["result"] = HANDLERS[job["type"]](job["payload"], cancel)
+        except Exception as e:
+            outcome["error"] = repr(e)
+
+    thread = threading.Thread(target=target, daemon=True)
+    thread.start()
+    base, lease = f"jobs/{job['id']}/", {"lease": job["lease"]}
+    next_beat = time.monotonic() + HEARTBEAT
+    while thread.is_alive():
+        thread.join(0.2)
+        if stop.is_set():
+            cancel.set()
+            post(base + "release", lease)
+            log("released job", job["id"])
+            return
+        if time.monotonic() >= next_beat:
+            next_beat += HEARTBEAT
+            if post(base + "heartbeat", lease)[0] == 409:
+                cancel.set()
+                log("lost the lease on job", job["id"])
+                return
+    if "error" in outcome:
+        path, body = base + "fail", {**lease, "error": outcome["error"]}
+    else:
+        path, body = base + "complete", {**lease, "result": outcome["result"]}
+    # Keep trying: the hub may be restarting. 409 means it gave the job to someone else.
+    while not stop.is_set():
+        status = post(path, body)[0]
+        if status in (200, 409):
+            log("job", job["id"], "reported, HTTP", status)
+            return
+        post(base + "heartbeat", lease)
+        stop.wait(POLL)
+
+
+def main():
+    if not HUB_URL or not TOKEN:
+        sys.exit("Set HUB_URL and QUEUE_TOKEN.")
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    log("worker polling", HUB_URL)
+    while not stop.is_set():
+        status, job = post("claim")
+        if status == 200 and job:
+            log("claimed job", job["id"], job["type"])
+            if job["type"] in HANDLERS:
+                work(job)
+            else:
+                post(f"jobs/{job['id']}/fail", {"lease": job["lease"], "error": "Worker has no handler."})
+                stop.wait(POLL)
+        else:
+            if status not in (0, 204):
+                log("claim failed, HTTP", status)
+            stop.wait(POLL)
+
+
+if __name__ == "__main__":
+    main()
