@@ -110,6 +110,20 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
   <label>Your request or notes</label><textarea id="note" placeholder="e.g. 'vegetarian, 30 minutes' or a question"></textarea>
   <label>Links (one per line)</label><textarea id="urls" style="min-height:60px"></textarea>
   <label>Files or photos</label><input type="file" id="files" multiple>
+  <div class="card"><b>Use connected services as sources</b>
+    <p class="mute">Connect services in System. The AI reads Home Assistant states, matching Immich photos, or matching Trilium notes. Nextcloud reads supported files from the folder below.</p>
+    <label><input type="checkbox" name="services" value="homeassistant"> Home Assistant states</label>
+    <label><input type="checkbox" name="services" value="nextcloud"> Nextcloud files</label>
+    <label>Nextcloud source folder (relative to your files root)</label><input id="askNcPath" placeholder="Documents/AI">
+    <label><input type="checkbox" name="services" value="immich"> Immich photos</label>
+    <label><input type="checkbox" name="services" value="trilium"> Trilium notes</label>
+    <hr>
+    <b>Also send the result to</b>
+    <label><input type="checkbox" name="destinations" value="homeassistant"> Home Assistant notification</label>
+    <label><input type="checkbox" name="destinations" value="nextcloud"> Nextcloud Markdown file</label>
+    <label><input type="checkbox" name="destinations" value="immich"> Add captions to matching Immich photos that lack descriptions</label>
+    <label><input type="checkbox" name="destinations" value="trilium"> Trilium note</label>
+  </div>
   <p><label style="display:inline-flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="emailIt"> Email me the result</label></p>
   <p><button class="btn" id="askBtn">Run</button></p>
   <div id="askStatus" class="mute"></div>
@@ -129,7 +143,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
 
 <section id="t-sched" class="panel hide">
   <h2>Scheduled tasks</h2>
-  <p class="mute">Run any preset on a schedule and get the result by email, for example a weekly meal plan.</p>
+  <p class="mute">Scheduled tasks wake the PC and dispatch work to the selected apps' native AI capabilities. You can also ask the hub's local model to process the request and app results. The PC powers down when idle.</p>
   <div id="schedList"></div>
   <div class="card"><h2>New scheduled task</h2>
     <div class="row"><div><label>Name</label><input id="sName" placeholder="Weekly meal plan"></div>
@@ -138,6 +152,31 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
     <label>Days</label><div class="days" id="sDays"></div>
     <label>Notes or request</label><textarea id="sNote" style="min-height:60px"></textarea>
     <label>Links (one per line, optional)</label><textarea id="sUrls" style="min-height:50px"></textarea>
+    <div class="card"><b>Service data to process</b>
+      <label><input type="checkbox" name="sServices" value="homeassistant"> Home Assistant current states</label>
+      <label><input type="checkbox" name="sServices" value="nextcloud"> Nextcloud folder</label>
+      <label>Nextcloud source folder (relative to your files root)</label><input id="sNcPath" placeholder="Documents/AI">
+      <label><input type="checkbox" name="sServices" value="immich"> Immich photos matching the request</label>
+      <label><input type="checkbox" name="sServices" value="trilium"> Trilium notes matching the request</label>
+    </div>
+    <div class="card"><b>Run an app's own AI task</b>
+      <label><input type="checkbox" name="sNativeApps" value="homeassistant"> Send the request to the configured Home Assistant conversation agent</label>
+      <label><input type="checkbox" name="sNativeApps" value="nextcloud"> Run the request through Nextcloud Assistant</label>
+      <label><input type="checkbox" name="sNativeApps" value="immich"> Queue Immich's native jobs for matching assets</label>
+      <label><input type="checkbox" name="sNativeApps" value="trilium"> Let the local model use Trilium MCP tools</label>
+      <label><input type="checkbox" name="sImmichJobs" value="refresh-faces"> Immich: refresh faces</label>
+      <label><input type="checkbox" name="sImmichJobs" value="refresh-metadata"> Immich: refresh metadata</label>
+      <label><input type="checkbox" name="sImmichJobs" value="regenerate-thumbnail"> Immich: regenerate thumbnails</label>
+      <label><input type="checkbox" name="sImmichJobs" value="transcode-video"> Immich: transcode videos</label>
+    </div>
+    <div class="card"><b>Also save the AI result to</b>
+      <label><input type="checkbox" name="sDestinations" value="homeassistant"> Home Assistant notification</label>
+      <label><input type="checkbox" name="sDestinations" value="nextcloud"> Nextcloud Markdown file</label>
+      <label><input type="checkbox" name="sDestinations" value="immich"> Add captions to matching Immich photos that lack descriptions</label>
+      <label><input type="checkbox" name="sDestinations" value="trilium"> Trilium note</label>
+    </div>
+    <label><input type="checkbox" id="sRunLocalAI" checked> Also run the hub's local AI model (required for Trilium MCP)</label>
+    <label><input type="checkbox" id="sEmail" checked> Email the result too</label>
     <p><button class="btn" id="sAdd">Add</button></p></div>
 </section>
 
@@ -161,6 +200,36 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
 <section id="t-sys" class="panel hide">
   <h2>System</h2>
   <div id="sysInfo"></div>
+  <h2 style="margin-top:18px">Connect AI data sources and destinations</h2>
+  <p class="mute">Credentials are stored per hub account in the local hub database and never returned to the browser; protect the data directory and backups. Leave a secret blank to keep it. Use Disconnect to remove saved credentials.</p>
+  <div class="card"><h2>Home Assistant</h2>
+    <label>Server URL</label><input id="homeassistantUrl" placeholder="http://homeassistant:8123">
+    <label>Long-lived access token</label><input id="homeassistantToken" type="password" autocomplete="new-password">
+    <label>Conversation agent ID (optional; uses the default agent when blank)</label><input id="homeassistantAgent">
+    <label><input type="checkbox" id="homeassistantClear"> Disconnect and remove saved credentials</label>
+  </div>
+  <div class="card"><h2>Nextcloud</h2>
+    <label>Server URL</label><input id="nextcloudUrl" placeholder="https://cloud.example.com">
+    <label>Username</label><input id="nextcloudUsername" autocomplete="username">
+    <label>App password</label><input id="nextcloudPassword" type="password" autocomplete="new-password">
+    <label>Default source folder (relative to your files root)</label><input id="nextcloudSourceFolder" placeholder="Documents/AI">
+    <label>Result folder (create this folder in Nextcloud first)</label><input id="nextcloudOutputFolder" placeholder="AI Results">
+    <label>Assistant task type</label><input id="nextcloudTaskType" value="core:text2text" placeholder="core:text2text">
+    <label><input type="checkbox" id="nextcloudClear"> Disconnect and remove saved credentials</label>
+  </div>
+  <div class="card"><h2>Immich</h2>
+    <label>Server URL</label><input id="immichUrl" placeholder="http://immich:2283">
+    <label>API key</label><input id="immichKey" type="password" autocomplete="new-password">
+    <label><input type="checkbox" id="immichClear"> Disconnect and remove saved credentials</label>
+  </div>
+  <div class="card"><h2>Trilium Notes</h2>
+    <label>Server URL</label><input id="triliumUrl" placeholder="http://trilium:8080">
+    <label>ETAPI token</label><input id="triliumKey" type="password" autocomplete="new-password">
+    <label>Trilium MCP server URL (from Options → AI/LLM)</label><input id="triliumMcpUrl" placeholder="http://trilium:37740/mcp">
+    <label>Parent note ID for AI results (required only when saving results)</label><input id="triliumParent">
+    <label><input type="checkbox" id="triliumClear"> Disconnect and remove saved credentials</label>
+  </div>
+  <p><button class="btn" id="saveServices">Save local services</button></p>
   <label><input type="checkbox" id="autoPowerOffDisabled"> Disable automatic power-off for this session</label>
   <p><button class="btn alt" id="wakeBtn">Wake the PC</button> <button class="btn alt" id="offBtn">Power off the PC</button> <button class="btn" id="pauseBtn">Pause AI</button></p>
   <p class="mute">The hub only powers off a PC it woke itself, after it has been idle. This switch resets when the hub restarts or next wakes the PC; the buttons override the automatic behavior.</p>
@@ -219,7 +288,38 @@ function openTab(id){
   TABS.forEach(([t])=>{$("#t-"+t).classList.toggle("hide",t!==id);$("#tab-"+t).classList.toggle("on",t===id)});
   if(id==="hist")loadHist();if(id==="sys")loadSys();if(id==="briefing")loadLatestBriefing();
 }
-function fillAll(){fillCustom();fillPresets();fillSched()}
+function fillAll(){fillCustom();fillPresets();fillSched();fillServices()}
+
+function fillServices(){
+  for(const name of ["homeassistant","nextcloud","immich","trilium"]){
+    const service=(S.services||{})[name]||{};
+    $("#"+name+"Url").value=service.url||"";
+    const secret=name==="homeassistant"?"Token":name==="nextcloud"?"Password":"Key";
+    const secretInput=$("#"+name+secret);
+    if(secretInput){secretInput.value="";secretInput.placeholder=service.configured?"Saved; blank keeps it":"No credential saved"}
+    $("#"+name+"Clear").checked=false;
+    for(const selector of [`input[name="services"][value="${name}"]`,
+      `input[name="destinations"][value="${name}"]`,
+      `input[name="sServices"][value="${name}"]`,`input[name="sDestinations"][value="${name}"]`,
+      `input[name="sNativeApps"][value="${name}"]`]){
+      document.querySelectorAll(selector).forEach(input=>{input.disabled=!service.configured;input.checked=false});
+    }
+    if(name==="immich"){
+      document.querySelectorAll('input[name="sImmichJobs"]').forEach(input=>{
+        input.disabled=!service.configured;input.checked=false;
+      });
+    }
+  }
+  $("#homeassistantAgent").value=(S.services||{}).homeassistant?.agent_id||"";
+  $("#nextcloudUsername").value=(S.services||{}).nextcloud?.username||"";
+  $("#nextcloudSourceFolder").value=(S.services||{}).nextcloud?.source_folder||"";
+  $("#nextcloudOutputFolder").value=(S.services||{}).nextcloud?.output_folder||"AI Results";
+  $("#nextcloudTaskType").value=(S.services||{}).nextcloud?.task_type||"core:text2text";
+  $("#triliumParent").value=(S.services||{}).trilium?.parent_note_id||"";
+  $("#triliumMcpUrl").value=(S.services||{}).trilium?.mcp_url||"";
+  $("#askNcPath").value=(S.services||{}).nextcloud?.source_folder||"";
+  $("#sNcPath").value=(S.services||{}).nextcloud?.source_folder||"";
+}
 
 // ----- briefing tab -----
 let bPoll=null;
@@ -327,6 +427,9 @@ $("#pReset").onclick=()=>editPreset(null);
 $("#pSave").onclick=async()=>{try{await api("POST","/api/presets",{id:editingPreset,name:$("#pName").value,instruction:$("#pInstr").value,vision:$("#pVision").checked});S=await api("GET","/api/state");editPreset(null);fillAll();toast("Preset saved")}catch(e){toast(e.message)}};
 $("#askBtn").onclick=async()=>{
   const fd=new FormData();fd.append("preset_id",$("#preset").value);fd.append("note",$("#note").value);fd.append("urls",$("#urls").value);fd.append("email",$("#emailIt").checked?"1":"0");
+  document.querySelectorAll('input[name="services"]:checked').forEach(input=>fd.append("services",input.value));
+  document.querySelectorAll('input[name="destinations"]:checked').forEach(input=>fd.append("destinations",input.value));
+  fd.append("nextcloud_path",$("#askNcPath").value);
   for(const f of $("#files").files)fd.append("files",f);
   $("#askOut").classList.add("hide");$("#copyOut").classList.add("hide");
   try{const j=await api("POST","/api/task",undefined,fd);pollAsk(j.id)}catch(e){toast(e.message)}
@@ -343,6 +446,28 @@ async function pollAsk(id){
   }catch(e){if(generation===accountGeneration)$("#askStatus").textContent="Failed: "+e.message}
 }
 $("#copyOut").onclick=()=>navigator.clipboard.writeText($("#askOut").textContent).then(()=>toast("Copied")).catch(e=>toast(e.message));
+
+$("#saveServices").onclick=async()=>{
+  const services={};
+  services.homeassistant={url:$("#homeassistantClear").checked?"":$("#homeassistantUrl").value,
+    token:$("#homeassistantToken").value,agent_id:$("#homeassistantAgent").value,
+    clear:$("#homeassistantClear").checked};
+  services.nextcloud={url:$("#nextcloudClear").checked?"":$("#nextcloudUrl").value,
+    username:$("#nextcloudUsername").value,password:$("#nextcloudPassword").value,
+    source_folder:$("#nextcloudSourceFolder").value,output_folder:$("#nextcloudOutputFolder").value,
+    task_type:$("#nextcloudTaskType").value,
+    clear:$("#nextcloudClear").checked};
+  services.immich={url:$("#immichClear").checked?"":$("#immichUrl").value,
+    api_key:$("#immichKey").value,clear:$("#immichClear").checked};
+  services.trilium={url:$("#triliumClear").checked?"":$("#triliumUrl").value,
+    api_key:$("#triliumKey").value,parent_note_id:$("#triliumParent").value,
+    mcp_url:$("#triliumMcpUrl").value,
+    clear:$("#triliumClear").checked};
+  try{
+    const result=await api("PUT","/api/services",services);
+    S.services=result.services;fillServices();toast("Service connections saved");
+  }catch(e){toast(e.message)}
+};
 
 // ----- direct chatbot (exclusive of background work) -----
 let chatPoll = null;
@@ -416,11 +541,17 @@ $("#chatClear").onclick=clearChat;
 function clearAsk(){
   clearTimeout(askPoll);
   $("#note").value="";$("#urls").value="";$("#files").value="";$("#emailIt").checked=false;
+  document.querySelectorAll('input[name="services"]').forEach(input=>input.checked=false);
+  document.querySelectorAll('input[name="destinations"]').forEach(input=>input.checked=false);
   $("#askStatus").textContent="";$("#askOut").textContent="";
   $("#askOut").classList.add("hide");$("#copyOut").classList.add("hide");
 }
 function clearScheduleDraft(){
   $("#sName").value="";$("#sNote").value="";$("#sUrls").value="";$("#sTime").value="08:00";
+  $("#sEmail").checked=true;
+  $("#sRunLocalAI").checked=true;
+  $("#sNcPath").value=(S.services||{}).nextcloud?.source_folder||"";
+  document.querySelectorAll('input[name="sServices"],input[name="sDestinations"],input[name="sNativeApps"],input[name="sImmichJobs"]').forEach(i=>i.checked=false);
   $("#sDays").querySelectorAll("input").forEach(i=>i.checked=true);
 }
 function clearAccountDrafts(){
@@ -438,10 +569,28 @@ function fillSched(){
   const list=$("#schedList");list.textContent="";
   if(!S.schedules.length)list.append(el("p",{class:"mute",textContent:"Nothing scheduled yet."}));
   S.schedules.forEach(s=>{const p=S.presets.find(x=>x.id===s.preset_id);
-    list.append(el("div",{class:"card"},el("b",{textContent:s.name}),el("div",{class:"mute",textContent:(p?p.name:"(missing preset)")+" · "+s.days.map(d=>DAYS[d]).join(" ")+" at "+s.time+" · emailed"}),el("p",{},el("button",{class:"btn del",textContent:"Remove",on:{click:async()=>{try{await api("DELETE","/api/schedules/"+s.id);S=await api("GET","/api/state");fillSched()}catch(e){toast(e.message)}}}}))))});
+    const sources=(s.services||[]).join(", ")||"no connected sources";
+    const native=(s.native_apps||[]).join(", ");
+    const outputs=(s.destinations||[]).join(", ");
+    const details=(p?p.name:"(missing preset)")+" · "+s.days.map(d=>DAYS[d]).join(" ")+" at "+s.time+" · sources: "+sources+(native?" · native app tasks: "+native:"")+(s.run_local_ai===false?" · local AI off":" · local AI on")+(outputs?" · also saves to: "+outputs:"")+(s.email===false?"":" · emailed");
+    list.append(el("div",{class:"card"},el("b",{textContent:s.name}),el("div",{class:"mute",textContent:details}),el("p",{},el("button",{class:"btn del",textContent:"Remove",on:{click:async()=>{try{await api("DELETE","/api/schedules/"+s.id);S=await api("GET","/api/state");fillSched()}catch(e){toast(e.message)}}}}))))});
 }
 $("#sAdd").onclick=async()=>{
-  try{await api("POST","/api/schedules",{name:$("#sName").value,preset_id:$("#sPreset").value,time:$("#sTime").value,days:[...$("#sDays").querySelectorAll("input:checked")].map(i=>+i.value),note:$("#sNote").value,urls:$("#sUrls").value.split("\n")});S=await api("GET","/api/state");fillSched();$("#sName").value="";toast("Scheduled")}catch(e){toast(e.message)}
+  try{
+    await api("POST","/api/schedules",{
+      name:$("#sName").value,preset_id:$("#sPreset").value,time:$("#sTime").value,
+      days:[...$("#sDays").querySelectorAll("input:checked")].map(i=>+i.value),
+      note:$("#sNote").value,urls:$("#sUrls").value.split("\n"),
+      email:$("#sEmail").checked,
+      run_local_ai:$("#sRunLocalAI").checked,
+      services:[...document.querySelectorAll('input[name="sServices"]:checked')].map(i=>i.value),
+      destinations:[...document.querySelectorAll('input[name="sDestinations"]:checked')].map(i=>i.value),
+      native_apps:[...document.querySelectorAll('input[name="sNativeApps"]:checked')].map(i=>i.value),
+      immich_jobs:[...document.querySelectorAll('input[name="sImmichJobs"]:checked')].map(i=>i.value),
+      nextcloud_path:$("#sNcPath").value
+    });
+    S=await api("GET","/api/state");fillSched();clearScheduleDraft();toast("Scheduled");
+  }catch(e){toast(e.message)}
 };
 
 // ----- history + system -----
@@ -477,6 +626,10 @@ async function loadSys(){
   line("Ollama",!s.health_checked?"checking":s.pc_up?"reachable":(s.pc_on?"PC is on, but Ollama is unreachable":"unavailable"),s.health_checked?s.pc_up:undefined);
   line("Email",s.email_ready?"configured":"not configured (see .env)",s.email_ready);
   line("Recipients",s.recipients.join(", ")||"none set",s.recipients.length>0);line("FreshRSS",s.freshrss_ready?"configured":"not configured (see .env)",s.freshrss_ready);
+  for(const name of ["homeassistant","nextcloud","immich","trilium"])
+    line(name==="homeassistant"?"Home Assistant":name==="nextcloud"?"Nextcloud":name==="trilium"?"Trilium":"Immich",
+      (S.services||{})[name]?.configured?"credentials saved":"not configured",
+      !!(S.services||{})[name]?.configured);
   line("Models",s.text_model+" (text), "+s.vision_model+" (vision)");line("PC address",s.pc_ip);
   const sessionText=!s.health_checked?"checking":!s.session_check_ok?"could not verify; assuming no active session":s.session_state==="active"?"desktop in use: automatic shutdown blocked":s.session_state==="locked"?"locked desktop detected: automatic shutdown allowed":s.session_state==="idle"?"desktop session idle: automatic shutdown allowed":s.session_state==="greeter"?"SDDM greeter detected: automatic shutdown allowed":"no desktop session detected";
   line("Desktop safety",sessionText,s.health_checked?!s.active_sessions:undefined);

@@ -507,6 +507,51 @@ Verify:
 - The desktop side widgets appear.
 - The **System** tab lists email, recipients, FreshRSS, and Ollama readiness.
 
+### Connect apps for scheduled AI work (optional)
+
+In **System → Connect AI data sources and destinations**, enter URLs reachable
+from the hub container and app-specific credentials. Credentials are stored per
+hub account and never returned to the dashboard; protect `data/` and its
+backups. The connection supports both context/result operations and explicit
+native app tasks:
+
+- **Home Assistant:** use a long-lived access token. Scheduled native tasks call
+  the configured conversation agent; an optional agent ID selects one instead
+  of the default. The agent can perform any actions its Home Assistant
+  configuration and permissions allow, so choose that agent deliberately.
+- **Nextcloud Assistant:** use a Nextcloud app password and task type (default
+  `core:text2text`). The hub submits the request through the OCS TextProcessing
+  API and waits for the Assistant task to finish; a working Nextcloud text
+  processing provider is required.
+- **Immich:** use an API key. Scheduled native tasks smart-search for matching
+  assets and queue selected Immich jobs (face refresh, metadata refresh,
+  thumbnail regeneration, or video transcoding); the key needs permission to
+  create jobs. Immich exposes fixed jobs here, not arbitrary prompt-based
+  assistant tasks.
+- **Trilium:** use an ETAPI token and the HTTP MCP server URL shown in Trilium's
+  **Options → AI/LLM** settings. The hub's local model discovers and calls
+  Trilium MCP tools, filtered to read/create/append-style operations; it does
+  not invoke Trilium's own chat UI.
+
+The original source and result options remain available: Nextcloud can read
+supported text/PDF files and save Markdown; Trilium can search notes and create
+results under a configured parent; Immich can provide matching image previews
+to the local vision model or add model-written captions to photos with no
+description; Home Assistant can provide entity states or receive a persistent
+notification.
+
+In **Scheduled**, select one or more native app tasks, optionally select
+**Also run the hub's local AI model**, and set the time and request. The
+scheduler wakes the PC at the selected time, waits for app-task dispatch and
+local Ollama work to finish (Immich processes queued jobs asynchronously), and
+the idle manager powers it off afterwards when safe. The
+local model is required for Trilium MCP; Home Assistant, Nextcloud, and Immich
+native tasks can run without Ollama when the local-model option is unchecked.
+The hub runs only tasks explicitly
+configured here; it does not scan the apps for arbitrary pending AI jobs or
+infer work on their behalf. These connections can also be used from **Ask** for
+an immediate run of the hub's local model.
+
 The dashboard distinguishes the PC being reachable from Ollama being ready. If
 the PC is on but Ollama is unavailable, check the `ollama` service on the PC
 instead of repeatedly sending Wake-on-LAN packets.
