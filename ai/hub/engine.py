@@ -1368,9 +1368,9 @@ def update_immich_descriptions(config, assets):
 
 def source_from_trilium(config, query):
     response = requests.get(
-        config["url"].rstrip("/") + "/etapi/search",
+        config["url"].rstrip("/") + "/etapi/notes",
         headers={"Authorization": config["api_key"]},
-        params={"searchString": query[:200]},
+        params={"search": query[:200]},
         timeout=(5, 30), allow_redirects=False)
     check_service_response(response)
     result = response.json()
