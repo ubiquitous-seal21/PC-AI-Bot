@@ -13,9 +13,10 @@ import time
 import uuid
 
 import requests
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, session
 
 import engine as E
+import jobkinds as K
 
 TOKEN = E.env("QUEUE_TOKEN")
 NTFY_URL = E.env("NTFY_URL")  # full topic URL, e.g. http://ntfy.lan/ai-queue
@@ -27,7 +28,9 @@ BATCH_SIZE = int(E.env("QUEUE_BATCH_SIZE", "20"))
 MAX_FAILURES = 3
 WORKER_ONLINE_SECONDS = 60
 WAKE_RETRY_SECONDS = 120
-JOB_TYPES = ("dummy",)
+JOB_TYPES = ("dummy", "ask", "immich_describe")
+RETRY_DELAY = 600
+ALERT_GAP = 600
 
 _db = sqlite3.connect(os.path.join(E.DATA, "jobs.db"), check_same_thread=False)
 _db.row_factory = sqlite3.Row
@@ -38,10 +41,16 @@ CREATE TABLE IF NOT EXISTS jobs(
   urgent INTEGER NOT NULL, status TEXT NOT NULL, failures INTEGER NOT NULL DEFAULT 0,
   created REAL NOT NULL, lease TEXT, heartbeat REAL, finished REAL,
   result TEXT, error TEXT)""")
+_columns = {r["name"] for r in _db.execute("PRAGMA table_info(jobs)")}
+for _name, _kind in (("title", "TEXT"), ("key", "TEXT"), ("account_id", "INTEGER"),
+                     ("not_before", "REAL NOT NULL DEFAULT 0")):
+    if _name not in _columns:
+        _db.execute(f"ALTER TABLE jobs ADD COLUMN {_name} {_kind}")
 _db.commit()
 
 _worker_seen = 0.0
 _last_wake = 0.0
+_last_alert = 0.0
 
 
 def _query(query, args=()):
@@ -52,13 +61,17 @@ def _query(query, args=()):
         return rows
 
 
-def submit(job_type, payload=None, urgent=False, now=None):
+def submit(job_type, payload=None, urgent=False, now=None, title=None, key=None, account_id=None):
     if job_type not in JOB_TYPES:
         raise ValueError("Unknown job type.")
     with _lock:
+        if key and _query("SELECT id FROM jobs WHERE key=? LIMIT 1", (key,)):
+            return None
         cur = _db.execute(
-            "INSERT INTO jobs(type,payload,urgent,status,created) VALUES(?,?,?,'queued',?)",
-            (job_type, json.dumps(payload or {}), int(bool(urgent)), now or time.time()))
+            "INSERT INTO jobs(type,payload,urgent,status,created,title,key,account_id) "
+            "VALUES(?,?,?,'queued',?,?,?,?)",
+            (job_type, json.dumps(payload or {}), int(bool(urgent)), now or time.time(),
+             title or job_type, key, account_id))
         _db.commit()
         return cur.lastrowid
 
@@ -81,16 +94,26 @@ def claim(now=None):
     _worker_seen = now
     if E.state["paused"]:
         return None
-    with _lock:
-        rows = _query("SELECT id,type,payload FROM jobs WHERE status='queued' "
-                      "ORDER BY urgent DESC, id LIMIT 1")
-        if not rows:
-            return None
-        job = rows[0]
-        lease = uuid.uuid4().hex
-        _query("UPDATE jobs SET status='running', lease=?, heartbeat=? WHERE id=?",
-               (lease, now, job["id"]))
-    return {"id": job["id"], "type": job["type"], "payload": json.loads(job["payload"]), "lease": lease}
+    while True:
+        with _lock:
+            rows = _query("SELECT id,type,payload FROM jobs WHERE status='queued' AND not_before<=? "
+                          "ORDER BY urgent DESC, id LIMIT 1", (now,))
+            if not rows:
+                return None
+            job = rows[0]
+            lease = uuid.uuid4().hex
+            _query("UPDATE jobs SET status='running', lease=?, heartbeat=? WHERE id=?",
+                   (lease, now, job["id"]))
+        try:
+            kind, payload, skip = K.prepare(job["type"], json.loads(job["payload"]))
+        except Exception as e:
+            # Often a service that is briefly down, so wait before trying again.
+            fail(job["id"], lease, f"Could not prepare the job: {e}", delay=RETRY_DELAY)
+            continue
+        if skip is not None:
+            complete(job["id"], lease, skip, apply=False)
+            continue
+        return {"id": job["id"], "type": kind, "payload": payload, "lease": lease}
 
 
 def heartbeat(job_id, lease, now=None):
@@ -109,7 +132,13 @@ def _owned(job_id, lease):
     return bool(_query("SELECT id FROM jobs WHERE id=? AND lease=? AND status='running'", (job_id, lease)))
 
 
-def complete(job_id, lease, result=None):
+def complete(job_id, lease, result=None, apply=True):
+    if apply and heartbeat(job_id, lease):
+        job = _query("SELECT type,payload FROM jobs WHERE id=?", (job_id,))[0]
+        try:
+            result = K.apply(job["type"], json.loads(job["payload"]), result)
+        except Exception as e:
+            return fail(job_id, lease, f"Could not save the result: {e}", delay=RETRY_DELAY)
     with _lock:
         # A repeat of an accepted result (the reply got lost) is still a success.
         if _query("SELECT id FROM jobs WHERE id=? AND lease=? AND status='done'", (job_id, lease)):
@@ -130,11 +159,12 @@ def release(job_id, lease):
     return True
 
 
-def fail(job_id, lease, error):
+def fail(job_id, lease, error, delay=0):
     with _lock:
         if not _owned(job_id, lease):
             return False
         final = _record_failure(job_id, str(error)[:2000])
+        _query("UPDATE jobs SET not_before=? WHERE id=?", (time.time() + delay, job_id))
     if final:
         alert(final)
     return True
@@ -163,9 +193,12 @@ def requeue_stale(now=None):
 
 
 def alert(message):
+    global _last_alert
     E.log(message)
-    if not NTFY_URL:
+    # One push per gap: a service being down must not send a hundred of them.
+    if not NTFY_URL or time.time() - _last_alert < ALERT_GAP:
         return
+    _last_alert = time.time()
     headers = {"Title": "AI job failed"}
     if NTFY_TOKEN:
         headers["Authorization"] = "Bearer " + NTFY_TOKEN
@@ -178,7 +211,8 @@ def alert(message):
 def wake_due(now=None):
     """Urgent jobs wake at once; the rest wait for the night window or a full batch."""
     now = now or datetime.datetime.now()
-    queued = _query("SELECT urgent,created FROM jobs WHERE status='queued'")
+    queued = _query("SELECT urgent,created FROM jobs WHERE status='queued' AND not_before<=?",
+                    (now.timestamp(),))
     if not queued:
         return False
     if len(queued) >= BATCH_SIZE or any(j["urgent"] for j in queued):
@@ -200,9 +234,82 @@ def blocks_poweroff():
             and bool(_query("SELECT id FROM jobs WHERE status='queued' LIMIT 1")))
 
 
+def counts():
+    found = {r["status"]: r["n"] for r in _query("SELECT status,COUNT(*) n FROM jobs GROUP BY status")}
+    return {name: found.get(name, 0) for name in ("queued", "running", "done", "failed")}
+
+
+def list_jobs(account_id, limit=100):
+    """Jobs this account may see: its own plus those submitted with the API token."""
+    return _query("SELECT id,title,status,urgent,failures,created,finished,result,error FROM jobs "
+                  "WHERE account_id=? OR account_id IS NULL "
+                  "ORDER BY status='running' DESC, status='failed' DESC, id DESC LIMIT ?",
+                  (account_id, limit))
+
+
+def retry(job_id, account_id):
+    with _lock:
+        _query("UPDATE jobs SET status='queued', failures=0, error=NULL, finished=NULL, not_before=0, "
+               "urgent=1 WHERE id=? AND status='failed' AND (account_id=? OR account_id IS NULL)",
+               (job_id, account_id))
+
+
+def delete(job_id, account_id):
+    _query("DELETE FROM jobs WHERE id=? AND status!='running' AND (account_id=? OR account_id IS NULL)",
+           (job_id, account_id))
+
+
+def run_waiting_now(account_id):
+    _query("UPDATE jobs SET urgent=1, not_before=0 WHERE status='queued' "
+           "AND (account_id=? OR account_id IS NULL)", (account_id,))
+
+
+def scan_immich(account_id, urgent=False, now=None):
+    """Queue a description job for each new, undescribed photo. Returns how many."""
+    settings = K.night_settings(account_id)
+    config = E.get_services(account_id).get("immich") or {}
+    if not config.get("api_key"):
+        raise ValueError("Connect Immich on the System tab first.")
+    now = now or time.time()
+    since = min(settings["since"] or now, now - settings["days"] * 86400)
+    added = 0
+    for asset in K.new_photos(config, since):
+        if added >= settings["max"]:
+            break
+        if submit("immich_describe", {"account_id": account_id, "asset_id": asset["id"]}, urgent,
+                  title="Describe " + str(asset.get("originalFileName") or asset["id"])[:80],
+                  key=f"immich:{account_id}:{asset['id']}", account_id=account_id):
+            added += 1
+    else:
+        # Everything up to now is covered. When capped, keep the old start so nothing is skipped.
+        settings["since"] = now - 86400
+        K.save_night_settings(account_id, settings)
+    return added
+
+
+def nightly(now=None):
+    """Look for new photos half an hour before the night wake."""
+    now = now or datetime.datetime.now()
+    start = now.replace(hour=WAKE_HOUR, minute=0, second=0, microsecond=0) - datetime.timedelta(minutes=30)
+    if not start <= now < start + datetime.timedelta(hours=2):
+        return
+    for account in E.list_accounts():
+        aid = account["id"]
+        today = now.date().isoformat()
+        if not K.night_settings(aid)["enabled"] or E.account_kv_get(aid, "immich_scanned") == today:
+            continue
+        try:
+            E.log("queue: nightly photo check added", scan_immich(aid), "jobs")
+            E.account_kv_set(aid, "immich_scanned", today)
+        except Exception as e:
+            E.log("nightly photo check failed:", repr(e))
+
+
 def tick():
     global _last_wake
     requeue_stale()
+    if not E.state["paused"]:
+        nightly()
     if E.state["paused"] or worker_online() or time.time() - _last_wake < WAKE_RETRY_SECONDS:
         return
     if wake_due():
@@ -225,6 +332,68 @@ def loop():
         except Exception as e:
             E.log("queue error:", repr(e))
         time.sleep(min(10, HEARTBEAT_TIMEOUT / 2))
+
+
+# ---------- dashboard (browser login; the app's guard checks the session) ----------
+ui = Blueprint("queue_ui", __name__, url_prefix="/api/jobs")
+
+
+def _account():
+    return session.get("account_id")
+
+
+@ui.get("")
+def ui_list():
+    return jsonify(ok=True, jobs=list_jobs(_account()), counts=counts(),
+                   night=K.night_settings(_account()), enabled=len(TOKEN) >= 16,
+                   worker_seen=_worker_seen or None)
+
+
+@ui.post("")
+def ui_ask():
+    data = request.get_json(silent=True) or {}
+    prompt = str(data.get("prompt", "")).strip()[:8000]
+    if not prompt:
+        return jsonify(ok=False, error="Enter a question or task."), 400
+    jid = submit("ask", {"prompt": prompt}, data.get("urgent") is True,
+                 title="Ask: " + prompt.splitlines()[0][:60], account_id=_account())
+    return jsonify(ok=True, id=jid)
+
+
+@ui.put("/night")
+def ui_night():
+    data = request.get_json(silent=True) or {}
+    settings = K.night_settings(_account())
+    settings.update(enabled=data.get("enabled") is True, days=E.num(data.get("days"), 1, 3650, 2),
+                    max=E.num(data.get("max"), 1, 1000, 100))
+    K.save_night_settings(_account(), settings)
+    return jsonify(ok=True, night=settings)
+
+
+@ui.post("/scan")
+def ui_scan():
+    try:
+        return jsonify(ok=True, added=scan_immich(_account(), urgent=True))
+    except Exception as e:
+        return jsonify(ok=False, error=str(e)), 400
+
+
+@ui.post("/run-now")
+def ui_run_now():
+    run_waiting_now(_account())
+    return jsonify(ok=True)
+
+
+@ui.post("/<int:job_id>/retry")
+def ui_retry(job_id):
+    retry(job_id, _account())
+    return jsonify(ok=True)
+
+
+@ui.delete("/<int:job_id>")
+def ui_delete(job_id):
+    delete(job_id, _account())
+    return jsonify(ok=True)
 
 
 # ---------- HTTP API (bearer token, separate from the browser login) ----------

@@ -5,6 +5,7 @@ Outbound connections only. Standard library only.
 """
 import json
 import os
+import re
 import signal
 import sys
 import threading
@@ -16,6 +17,7 @@ HUB_URL = os.environ.get("HUB_URL", "").rstrip("/")
 TOKEN = os.environ.get("QUEUE_TOKEN", "")
 POLL = float(os.environ.get("POLL_SECONDS", "5"))
 HEARTBEAT = float(os.environ.get("HEARTBEAT_SECONDS", "10"))
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 
 stop = threading.Event()
 
@@ -49,7 +51,30 @@ def run_dummy(payload, cancel):
     return {"slept": seconds}
 
 
-HANDLERS = {"dummy": run_dummy}
+def ollama(path, body):
+    req = urllib.request.Request(OLLAMA_URL + path, data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with local.open(req, timeout=1800) as r:
+        return json.loads(r.read())
+
+
+def run_ollama(payload, cancel):
+    model, images = payload["model"], payload.get("images") or []
+    if images:
+        # A text-only model ignores pictures and makes something up, so refuse.
+        can = ollama("/api/show", {"model": model}).get("capabilities")
+        if can is not None and "vision" not in can:
+            raise RuntimeError(f"{model} cannot see images. Set VISION_MODEL to a vision model.")
+    message = {"role": "user", "content": payload["prompt"]}
+    if images:
+        message["images"] = images
+    reply = ollama("/api/chat", {"model": model, "messages": [message], "stream": False,
+                                 "options": {"num_ctx": 8192, "temperature": 0.3}})
+    return re.sub(r"(?s)<think>.*?</think>", "", reply["message"]["content"]).strip()
+
+
+HANDLERS = {"dummy": run_dummy, "ollama": run_ollama}
 
 
 def work(job):

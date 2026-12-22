@@ -563,8 +563,6 @@ class EngineSafetyTests(unittest.TestCase):
         self.assertEqual(get.call_args_list[0].args[0], "http://trilium:8080/etapi/notes")
         self.assertEqual(get.call_args_list[0].kwargs["params"],
                          {"search": "what do you see? i have you linked to services."})
-        self.assertEqual(get.call_args_list[0].args[0], "http://trilium:8080/etapi/notes")
-        self.assertEqual(get.call_args_list[0].kwargs["params"],
         self.assertEqual(get.call_args_list[0].kwargs["headers"]["Authorization"], "secret")
 
     def test_nextcloud_source_rejects_traversal_and_reads_supported_files(self):

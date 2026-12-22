@@ -1,8 +1,11 @@
 # Job queue and PC worker
 
 The hub stores jobs in `data/jobs.db` and sends Wake-on-LAN. A worker on the PC
-asks for work, so the PC needs no inbound port for the queue. Only the `dummy`
-job type exists so far.
+asks for work, so the PC needs no inbound port for the queue.
+
+Use the dashboard's **Queue** tab to queue questions, turn on nightly Immich
+photo descriptions, and retry or delete jobs. The worker calls Ollama on its own
+PC. The Immich API key needs `asset.read`, `asset.view` and `asset.update`.
 
 ## 1. Test power control (Phase 1)
 
@@ -54,5 +57,5 @@ is requeued and picked up again.
 
 ## Not built yet
 
-File upload, Whisper, game detection, automatic suspend and "keep awake".
+Queueing for Home Assistant, Nextcloud and Trilium, file upload, Whisper, game detection, automatic suspend and "keep awake".
 Until automatic suspend exists, a PC woken by the queue stays on.

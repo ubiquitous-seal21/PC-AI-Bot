@@ -180,6 +180,25 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
     <p><button class="btn" id="sAdd">Add</button></p></div>
 </section>
 
+<section id="t-queue" class="panel hide">
+  <h2>Queue</h2>
+  <p id="qState" class="mute"></p>
+  <div class="card"><h2>Nightly photo descriptions (Immich)</h2>
+    <p class="mute">At 01:30 the hub looks for new photos without a description. The PC writes them from 02:00 and they are saved to Immich.</p>
+    <label><input type="checkbox" id="qNight"> Run every night</label>
+    <div class="row"><div><label>Include uploads from the last (days)</label><input id="qDays" type="number" min="1" max="3650"></div>
+    <div><label>Most photos per check</label><input id="qMax" type="number" min="1" max="1000"></div></div>
+    <p><button class="btn" id="qSave">Save</button> <button class="btn alt" id="qScan">Check now and run</button></p>
+  </div>
+  <div class="card"><h2>Queue a question</h2>
+    <textarea id="qPrompt" placeholder="A question or a writing task for the PC"></textarea>
+    <label><input type="checkbox" id="qUrgent"> Wake the PC now (otherwise tonight)</label>
+    <p><button class="btn" id="qAsk">Add to queue</button></p>
+  </div>
+  <p><button class="btn alt" id="qRunNow">Run everything waiting now</button></p>
+  <table><tbody id="qBody"></tbody></table>
+</section>
+
 <section id="t-presets" class="panel hide">
   <h2>Presets</h2>
   <p class="mute">A preset is a saved instruction. Make your own for anything: "explain like I'm new to this", "extract action items", "translate to Spanish".</p>
@@ -246,7 +265,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
 
 <script>
 const $ = s => document.querySelector(s);
-const TABS = [["briefing","Briefing"],["custom","Customize"],["ask","Ask"],["chat","Chatbot"],["sched","Scheduled"],["presets","Presets"],["hist","History"],["sys","System"]];
+const TABS = [["briefing","Briefing"],["custom","Customize"],["ask","Ask"],["chat","Chatbot"],["sched","Scheduled"],["queue","Queue"],["presets","Presets"],["hist","History"],["sys","System"]];
 const DAYS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 let S=null;
 let accountGeneration=0;
@@ -286,7 +305,7 @@ function openTab(id){
   if(!TABS.some(t=>t[0]===id))id="briefing";
   location.hash=id;
   TABS.forEach(([t])=>{$("#t-"+t).classList.toggle("hide",t!==id);$("#tab-"+t).classList.toggle("on",t===id)});
-  if(id==="hist")loadHist();if(id==="sys")loadSys();if(id==="briefing")loadLatestBriefing();
+  if(id==="hist")loadHist();if(id==="queue")loadQueue(true);if(id==="sys")loadSys();if(id==="briefing")loadLatestBriefing();
 }
 function fillAll(){fillCustom();fillPresets();fillSched();fillServices()}
 
@@ -550,7 +569,7 @@ function clearScheduleDraft(){
   $("#sName").value="";$("#sNote").value="";$("#sUrls").value="";$("#sTime").value="08:00";
   $("#sEmail").checked=true;
   $("#sRunLocalAI").checked=true;
-  $("#sNcPath").value=(S.services||{}).nextcloud?.source_folder||"";
+  $("#sNcPath").value=(S?.services||{}).nextcloud?.source_folder||"";
   document.querySelectorAll('input[name="sServices"],input[name="sDestinations"],input[name="sNativeApps"],input[name="sImmichJobs"]').forEach(i=>i.checked=false);
   $("#sDays").querySelectorAll("input").forEach(i=>i.checked=true);
 }
@@ -560,6 +579,7 @@ function clearAccountDrafts(){
   clearTimeout(bPoll);currentBriefing=null;
   $("#bFrame").classList.add("hide");$("#bStatus").textContent="";
   $("#buildBtn").disabled=false;$("#cancelBriefingBtn").classList.add("hide");$("#sendBtn").disabled=true;
+  $("#qBody").textContent="";$("#qPrompt").value="";
   $("#histBody").textContent="";$("#histView").textContent="";$("#sysInfo").textContent="";
 }
 
@@ -592,6 +612,35 @@ $("#sAdd").onclick=async()=>{
     S=await api("GET","/api/state");fillSched();clearScheduleDraft();toast("Scheduled");
   }catch(e){toast(e.message)}
 };
+
+// ----- queue tab -----
+async function loadQueue(fillForm){
+  const generation=accountGeneration;
+  let d;
+  try{d=await api("GET","/api/jobs");if(generation!==accountGeneration)return}
+  catch(e){if(generation===accountGeneration)$("#qState").textContent="Could not load the queue: "+e.message;return}
+  $("#qState").textContent=!d.enabled?"Add QUEUE_TOKEN to .env and restart the hub, or the PC worker cannot connect."
+    :d.worker_seen?"PC worker last checked in "+new Date(d.worker_seen*1000).toLocaleString():"The PC worker has not checked in since the hub started.";
+  if(fillForm){$("#qNight").checked=d.night.enabled;$("#qDays").value=d.night.days;$("#qMax").value=d.night.max}
+  const body=$("#qBody");body.textContent="";
+  if(!d.jobs.length)body.append(el("tr",{},el("td",{class:"mute",textContent:"The queue is empty."})));
+  d.jobs.forEach(j=>{
+    let note=j.error||"";
+    if(j.status==="done"&&j.result){const r=JSON.parse(j.result);note=typeof r==="string"?r:JSON.stringify(r)}
+    const act=(label,method,path)=>el("button",{class:"btn alt",textContent:label,on:{click:async()=>{try{await api(method,path,method==="DELETE"?undefined:{});loadQueue()}catch(e){toast(e.message)}}}});
+    const buttons=el("td",{});
+    if(j.status==="failed")buttons.append(act("Retry","POST","/api/jobs/"+j.id+"/retry")," ");
+    if(j.status!=="running")buttons.append(act("Delete","DELETE","/api/jobs/"+j.id));
+    body.append(el("tr",{},el("td",{},el("b",{textContent:j.title||"Job "+j.id}),el("div",{class:"mute",textContent:note,style:"white-space:pre-wrap"})),
+      el("td",{class:j.status==="failed"?"bad":j.status==="done"?"ok":"",textContent:j.status+(j.status==="queued"?(j.urgent?" (now)":" (tonight)"):"")}),buttons));
+  });
+}
+const nightForm=()=>api("PUT","/api/jobs/night",{enabled:$("#qNight").checked,days:$("#qDays").value,max:$("#qMax").value});
+$("#qSave").onclick=async()=>{try{await nightForm();toast("Saved");loadQueue(true)}catch(e){toast(e.message)}};
+$("#qScan").onclick=async()=>{try{await nightForm();const j=await api("POST","/api/jobs/scan",{});toast(j.added+" photos added");loadQueue(true)}catch(e){toast(e.message)}};
+$("#qAsk").onclick=async()=>{try{await api("POST","/api/jobs",{prompt:$("#qPrompt").value,urgent:$("#qUrgent").checked});$("#qPrompt").value="";loadQueue()}catch(e){toast(e.message)}};
+$("#qRunNow").onclick=async()=>{try{await api("POST","/api/jobs/run-now",{});loadQueue()}catch(e){toast(e.message)}};
+setInterval(()=>{if(!$("#app").classList.contains("hide")&&!$("#t-queue").classList.contains("hide"))loadQueue()},5000);
 
 // ----- history + system -----
 async function loadHist(){
@@ -657,7 +706,7 @@ function renderStatus(s){
   $("#activityState").textContent=activity;$("#activityState").className="pill "+(activity==="Working"?"ok":"");
   $("#pauseBtn").textContent=st.paused?"Resume AI":"Pause AI";
   const sessionLabel=!st.health_checked?"checking":!st.session_check_ok?"session check unavailable (assuming unused)":st.session_state==="active"?"desktop in use":st.session_state==="locked"?"desktop locked":st.session_state==="idle"?"desktop session idle":st.session_state==="greeter"?"SDDM greeter":"no active desktop session";
-  $("#widgetActivity").textContent=st.queued+" queued · "+st.busy+" active jobs · "+sessionLabel;
+  const q=s.job_queue||{};$("#widgetActivity").textContent="PC queue: "+(q.queued||0)+" waiting, "+(q.running||0)+" running, "+(q.failed||0)+" failed · Hub tasks: "+st.queued+" queued · "+st.busy+" active jobs · "+sessionLabel;
   const pcUsage=!st.health_checked?"Checking PC/Ollama":st.pc_up?"Ollama reachable":st.pc_on?"PC on · Ollama unreachable":"PC/Ollama offline";
   $("#widgetUsage").textContent=pcUsage+" · "+st.text_model+" · "+st.vision_model;
   $("#widgetErrors").textContent=s.recent_errors.length?s.recent_errors.map(r=>r.title+": "+(r.detail||"Unknown error")).join("\n"):"None";

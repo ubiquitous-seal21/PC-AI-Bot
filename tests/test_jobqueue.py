@@ -85,6 +85,54 @@ class QueueTests(unittest.TestCase):
             self.assertFalse(Q.E.power_off_if_idle())
             off.assert_not_called()
 
+    def test_nightly_photo_job_end_to_end_with_fake_immich(self):
+        aid = hub.E.ensure_default_account("test-hub-password", "admin")
+        hub.E.account_kv_set(aid, "services", {"immich": {"url": "http://immich", "api_key": "k"}})
+        saved = []
+
+        class Reply:
+            status_code = 200
+            headers = {"Content-Type": "image/jpeg"}
+            content = b"jpg"
+
+            def __init__(self, data=None):
+                self.data = data
+
+            def json(self):
+                return self.data
+
+            def raise_for_status(self):
+                pass
+
+        found = {"assets": {"items": [{"id": "a1", "originalFileName": "dog.jpg", "exifInfo": {}},
+                                      {"id": "a2", "exifInfo": {"description": "mine"}}],
+                            "nextPage": None}}
+        with patch.object(Q.K.requests, "post", return_value=Reply(found)), \
+                patch.object(Q.K.requests, "get", return_value=Reply({"exifInfo": {}})), \
+                patch.object(Q.K.requests, "put", side_effect=lambda url, **kw: saved.append(kw["json"]) or Reply()):
+            self.assertEqual(Q.scan_immich(aid), 1)
+            self.assertEqual(Q.scan_immich(aid), 0)
+            job = Q.claim()
+            self.assertEqual((job["type"], len(job["payload"]["images"])), ("ollama", 1))
+            self.assertTrue(Q.complete(job["id"], job["lease"], "A dog."))
+        self.assertEqual(saved, [{"description": "A dog."}])
+        self.assertEqual(Q.get(job["id"])["status"], "done")
+
+    def test_unreachable_immich_waits_before_retrying(self):
+        jid = Q.submit("immich_describe", {"account_id": 999, "asset_id": "a"})
+        self.assertIsNone(Q.claim())
+        self.assertEqual((Q.get(jid)["status"], Q.get(jid)["failures"]), ("queued", 1))
+        self.assertIsNone(Q.claim())
+        self.assertEqual(Q.get(jid)["failures"], 1)
+
+    def test_dashboard_queue_needs_login(self):
+        client = hub.app.test_client()
+        self.assertEqual(client.get("/api/jobs").status_code, 401)
+        client.post("/api/login", json={"username": "admin", "password": "test-hub-password"})
+        made = client.post("/api/jobs", headers={"X-Hub": "1"}, json={"prompt": "hi", "urgent": True})
+        self.assertEqual(made.status_code, 200, made.json)
+        self.assertEqual(client.get("/api/jobs").json["jobs"][0]["status"], "queued")
+
     def test_api_needs_token_and_validates(self):
         client = hub.app.test_client()
         with patch.object(Q, "TOKEN", ""):

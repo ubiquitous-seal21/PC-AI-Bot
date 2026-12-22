@@ -24,6 +24,7 @@ app.config["SESSION_COOKIE_SECURE"] = os.environ.get("HUB_COOKIE_SECURE", "false
 app.config["PERMANENT_SESSION_LIFETIME"] = datetime.timedelta(hours=12)
 app.secret_key = hashlib.sha256(("hub-session|" + PASSWORD).encode()).digest()
 app.register_blueprint(Q.api)
+app.register_blueprint(Q.ui)
 
 _fails = {}
 _fail_lock = threading.Lock()
@@ -149,6 +150,7 @@ def state():
                     "general": {"recipients": ", ".join(E.get_recipients(aid)) if (E.MAIL_TO or general.get("recipients")) else ""},
                     "presets": E.get_presets(aid), "schedules": E.get_schedules(aid),
                     "status": E.system_status(aid),
+                    "job_queue": Q.counts(),
                     "recent_errors": E.recent_errors(aid),
                     "uploads_mb": MAX_UPLOAD_MB})
 
