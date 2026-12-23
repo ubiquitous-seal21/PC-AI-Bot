@@ -349,21 +349,17 @@ summary{cursor:pointer;padding:13px 0;font-weight:600}
         <label>Parent note ID for AI results</label><input id="triliumParent">
         <label class="checkline"><input type="checkbox" id="triliumClear">Disconnect and remove saved credentials</label>
       </div>
+      <div class="card"><h3>Paperless-ngx</h3>
+        <p class="mute" id="plStatus"></p>
+        <label for="plUrl">Server URL</label><input id="plUrl" placeholder="http://paperless:8000">
+        <label for="plUser">Username (administrator)</label><input id="plUser" autocomplete="off">
+        <label for="plPass">Password</label><input id="plPass" type="password" autocomplete="new-password">
+        <label for="plCode">Two-factor code (if enabled)</label><input id="plCode" inputmode="numeric" autocomplete="one-time-code">
+        <p><button class="btn" id="plSignIn">Sign in</button> <button class="btn alt" id="plUseAi">Use this PC's AI</button> <button class="btn del" id="plSignOut">Sign out</button></p>
+        <p class="mute">Needs version 3.0 or newer. Your password is not stored. "Use this PC's AI" turns on Paperless's AI and points it at this PC.</p>
+      </div>
     </div>
     <p><button class="btn" id="saveServices">Save service connections</button></p>
-  </details>
-  <details class="settings-dropdown">
-    <summary>Paperless-ngx sign in</summary>
-    <p class="mute">Lets Paperless-ngx's own AI features use this PC. Needs version 3.0 or newer and an administrator account. Your password is used once and not stored.</p>
-    <div class="card">
-      <p id="plStatus"></p>
-      <label for="plUrl">Server URL</label><input id="plUrl" placeholder="http://paperless:8000">
-      <label for="plUser">Username</label><input id="plUser" autocomplete="off">
-      <label for="plPass">Password</label><input id="plPass" type="password" autocomplete="new-password">
-      <label for="plCode">Two-factor code (if enabled)</label><input id="plCode" inputmode="numeric" autocomplete="one-time-code">
-      <p><button class="btn" id="plSignIn">Sign in</button> <button class="btn alt" id="plUseAi">Use this PC's AI in Paperless</button> <button class="btn del" id="plSignOut">Sign out</button></p>
-      <p class="mute">"Use this PC's AI" turns on AI in Paperless and sets its model server to this PC. If document chat has no search index yet, it sets one up that runs on the Paperless server. Wake the PC before using Suggest or chat inside Paperless.</p>
-    </div>
   </details>
   <details class="settings-dropdown">
     <summary>PC power and runtime controls</summary>
@@ -433,7 +429,7 @@ function fillAll(){fillCustom();fillPresets();fillSched();fillServices();loadPap
 // ----- Paperless-ngx -----
 function fillPaperless(p){
   $("#plStatus").textContent=p.signed_in?"Signed in as "+p.username:"Not signed in";
-  $("#plAccount").textContent=p.signed_in?"Signed in as "+p.username+(p.last_run?" · last nightly run "+p.last_run:""):"Sign in under Settings first.";
+  $("#plAccount").textContent=p.signed_in?"Signed in as "+p.username+(p.last_run?" · last nightly run "+p.last_run:""):"Sign in under Settings → Connect AI data sources and destinations.";
   $("#plUrl").value=p.url;$("#plUser").value=p.username;$("#plPass").value="";$("#plCode").value="";
   $("#plNight").checked=p.enabled;$("#plRename").checked=p.rename;$("#plCreate").checked=p.create;
   $("#plTime").value=p.time;$("#plDays").value=p.days;$("#plMax").value=p.max;

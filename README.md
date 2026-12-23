@@ -568,7 +568,7 @@ Connection settings and capabilities:
 Paperless-ngx 3.0 or newer has its own AI features (suggestions, similar
 documents and document chat). This runs them on the gaming PC's Ollama.
 
-1. In **Settings → Paperless-ngx sign in**, enter the address (as reachable from
+1. In **Settings → Connect AI data sources and destinations → Paperless-ngx**, enter the address (as reachable from
    the hub), an administrator username and password, and a two-factor code if
    you use one. Only the returned API token is stored, in `data/hub.db`.
 2. Click **Use this PC's AI in Paperless**. This changes Paperless's application
