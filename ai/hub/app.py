@@ -147,6 +147,7 @@ def state():
     return jsonify({"account": E.get_account(aid),
                     "accounts": E.list_accounts(),
                     "briefing": E.get_briefing_settings(aid),
+                    "night_window": E.get_night_window(aid),
                     "services": E.public_services(aid),
                     "general": {"recipients": ", ".join(E.get_recipients(aid)) if (E.MAIL_TO or general.get("recipients")) else ""},
                     "presets": E.get_presets(aid), "schedules": E.get_schedules(aid),
@@ -188,6 +189,15 @@ def put_services():
         return err(str(e))
 
 
+@app.put("/api/night-window")
+def put_night_window():
+    try:
+        return ok(night_window=E.save_night_window(
+            request.get_json(silent=True) or {}, current_account_id()))
+    except ValueError as e:
+        return err(str(e))
+
+
 @app.post("/api/briefing/build")
 def build():
     return ok(id=E.enqueue_briefing(account_id=current_account_id()))
@@ -225,7 +235,22 @@ def send_run(rid):
 @app.post("/api/runs/<int:rid>/cancel")
 def cancel_run(rid):
     try:
-        E.cancel_briefing(rid, current_account_id())
+        run = E.get_run(rid, current_account_id())
+        if run and run["kind"] in ("chat", "task"):
+            E.cancel_ai_run(rid, current_account_id())
+        else:
+            E.cancel_briefing(rid, current_account_id())
+        return ok(id=rid, status="cancelled")
+    except LookupError as e:
+        return err(str(e), 404)
+    except RuntimeError as e:
+        return err(str(e), 409)
+
+
+@app.post("/api/chat/<int:rid>/cancel")
+def cancel_chat(rid):
+    try:
+        E.cancel_ai_run(rid, current_account_id())
         return ok(id=rid, status="cancelled")
     except LookupError as e:
         return err(str(e), 404)

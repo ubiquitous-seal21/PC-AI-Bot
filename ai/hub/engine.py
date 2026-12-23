@@ -82,12 +82,14 @@ CREATE TABLE IF NOT EXISTS accounts(
 CREATE TABLE IF NOT EXISTS runs(
   id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, title TEXT, created REAL,
   status TEXT, detail TEXT DEFAULT '', output TEXT DEFAULT '', extra TEXT DEFAULT '',
-  emailed INTEGER DEFAULT 0, auto INTEGER DEFAULT 0);
+  emailed INTEGER DEFAULT 0, auto INTEGER DEFAULT 0, raw_output TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS scores(item_id TEXT, fhash TEXT, data TEXT, PRIMARY KEY(item_id, fhash));
 """)
 run_columns = {r["name"] for r in _db.execute("PRAGMA table_info(runs)").fetchall()}
 if "account_id" not in run_columns:
     _db.execute("ALTER TABLE runs ADD COLUMN account_id INTEGER")
+if "raw_output" not in run_columns:
+    _db.execute("ALTER TABLE runs ADD COLUMN raw_output TEXT DEFAULT ''")
 _db.commit()
 
 
@@ -242,6 +244,7 @@ def clear_recent_errors(account_id):
 # ---------- settings, presets, schedules ----------
 EMAIL_RE = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+DEFAULT_NIGHT_WINDOW = {"start": "00:00", "end": "06:00"}
 
 DEFAULT_BRIEFING = {
     "enabled": True, "deliver_time": "07:00", "prep_minutes": 45, "lookback_hours": 24,
@@ -525,6 +528,33 @@ def get_schedules(account_id=None):
             else kv_get("schedules", [])) or []
 
 
+def get_night_window(account_id=None):
+    window = (account_kv_get(account_id, "night_window", DEFAULT_NIGHT_WINDOW)
+              if account_id is not None else kv_get("night_window", DEFAULT_NIGHT_WINDOW))
+    if (not isinstance(window, dict)
+            or not TIME_RE.fullmatch(str(window.get("start", "")))
+            or not TIME_RE.fullmatch(str(window.get("end", "")))
+            or window["start"] == window["end"]):
+        return DEFAULT_NIGHT_WINDOW.copy()
+    return {"start": window["start"], "end": window["end"]}
+
+
+def save_night_window(raw, account_id=None):
+    if not isinstance(raw, dict):
+        raise ValueError("Enter a start and end time for the nightly window.")
+    start, end = str(raw.get("start", "")), str(raw.get("end", ""))
+    if not TIME_RE.fullmatch(start) or not TIME_RE.fullmatch(end):
+        raise ValueError("Choose valid start and end times for the nightly window.")
+    if start == end:
+        raise ValueError("The nightly window must have a start and end time that differ.")
+    window = {"start": start, "end": end}
+    if account_id is None:
+        kv_set("night_window", window)
+    else:
+        account_kv_set(account_id, "night_window", window)
+    return window
+
+
 def save_schedule(raw, account_id=None):
     with _cfg_lock:
         if not any(p["id"] == raw.get("preset_id") for p in get_presets(account_id)):
@@ -782,7 +812,16 @@ def send_magic():
         raise RuntimeError(f"Could not send Wake-on-LAN magic packet: {e}")
 
 
-def ensure_pc(timeout=300, require_ollama=True):
+def ensure_pc(timeout=300, require_ollama=True, cancel_event=None):
+    def wait(seconds):
+        if cancel_event is not None:
+            if cancel_event.wait(seconds):
+                raise InterruptedError("AI run stopped.")
+        else:
+            time.sleep(seconds)
+
+    if cancel_event is not None and cancel_event.is_set():
+        raise InterruptedError("AI run stopped.")
     if not require_ollama:
         if pc_host_up():
             return
@@ -797,7 +836,7 @@ def ensure_pc(timeout=300, require_ollama=True):
                 sent_wake = True
                 with _lock:
                     state["auto_poweroff_disabled"] = False
-            time.sleep(5)
+            wait(5)
             if pc_host_up():
                 if sent_wake:
                     with _lock:
@@ -823,12 +862,12 @@ def ensure_pc(timeout=300, require_ollama=True):
             sent_wake = True
             with _lock:
                 state["auto_poweroff_disabled"] = False
-        time.sleep(5)
+        wait(5)
         if ollama_up():
             if sent_wake:
                 with _lock:
                     state["we_woke"] = True
-            time.sleep(3)
+            wait(3)
             log("PC is up")
             return
     if host_up:
@@ -837,17 +876,20 @@ def ensure_pc(timeout=300, require_ollama=True):
 
 
 @contextlib.contextmanager
-def pc_job(prog=None, require_ollama=True):
+def pc_job(prog=None, require_ollama=True, cancel_event=None):
     with _power_lock:
         with _lock:
             state["busy"] += 1
         try:
             if prog:
                 ready = ollama_up() if require_ollama else pc_host_up()
-                prog("Waking the PC" if not ready else "Thinking")
-            ensure_pc(require_ollama=require_ollama)
+                target = "Ollama API" if require_ollama else "PC host"
+                prog(f"{target} reachable" if ready else f"{target} unavailable; checking readiness")
+            ensure_pc(require_ollama=require_ollama, cancel_event=cancel_event)
+            if cancel_event is not None and cancel_event.is_set():
+                raise InterruptedError("AI run stopped.")
             if prog:
-                prog("Thinking")
+                prog("Ollama API reachable" if require_ollama else "PC host reachable")
             yield
         finally:
             with _lock:
@@ -1044,7 +1086,13 @@ def _visible_stream_text(text):
     return visible.strip()
 
 
-def chat(prompt, model, images=None, schema=None, num_ctx=8192, messages=None, on_update=None):
+_chat_cancel_lock = threading.Lock()
+_chat_cancellations = {}
+_active_chat_responses = {}
+
+
+def chat(prompt, model, images=None, schema=None, num_ctx=8192, messages=None,
+         on_update=None, cancel_event=None, run_id=None):
     if model.startswith("qwen3") and "vl" not in model and schema:
         prompt = "/no_think\n" + prompt
     msg = {"role": "user", "content": prompt}
@@ -1056,19 +1104,34 @@ def chat(prompt, model, images=None, schema=None, num_ctx=8192, messages=None, o
         payload["format"] = schema
     if on_update is not None:
         response = requests.post(f"{OLLAMA}/api/chat", json=payload, timeout=1800, stream=True)
+        if run_id is not None:
+            with _chat_cancel_lock:
+                _active_chat_responses[run_id] = response
+            if cancel_event is not None and cancel_event.is_set():
+                response.close()
         try:
             response.raise_for_status()
-            raw = ""
+            thinking = ""
+            content = ""
             for line in response.iter_lines(decode_unicode=True):
+                if cancel_event is not None and cancel_event.is_set():
+                    break
                 if not line:
                     continue
                 if isinstance(line, bytes):
                     line = line.decode("utf-8")
                 item = json.loads(line)
-                raw += str((item.get("message") or {}).get("content", ""))
-                on_update(_visible_stream_text(raw))
+                message = item.get("message") or {}
+                thinking += str(message.get("thinking", ""))
+                content += str(message.get("content", ""))
+                raw = (f"<think>{thinking}</think>" if thinking else "") + content
+                on_update(raw)
+            raw = (f"<think>{thinking}</think>" if thinking else "") + content
             return _visible_stream_text(raw)
         finally:
+            if run_id is not None:
+                with _chat_cancel_lock:
+                    _active_chat_responses.pop(run_id, None)
             response.close()
     r = requests.post(f"{OLLAMA}/api/chat", json=payload, timeout=1800)
     r.raise_for_status()
@@ -1764,11 +1827,19 @@ def text_as_html(text):
 # ---------- tasks (recipes, summaries, anything) ----------
 def run_task(rid, preset, note, urls, files, email, services=(), destinations=(),
              nextcloud_path="", native_apps=(), immich_jobs=(), run_local_ai=True):
+    with _chat_cancel_lock:
+        cancel_event = _chat_cancellations.setdefault(rid, threading.Event())
+
     def prog(t):
-        update_run(rid, status="running", detail=t)
+        if not cancel_event.is_set():
+            update_run(rid, status="running", detail=t)
 
     try:
-        with pc_job(prog, require_ollama=(run_local_ai or "trilium" in native_apps)):
+        if cancel_event.is_set():
+            update_run(rid, status="cancelled", detail="Stopped by user")
+            return
+        with pc_job(prog, require_ollama=(run_local_ai or "trilium" in native_apps),
+                    cancel_event=cancel_event):
             prog("Collecting sources")
             all_urls = list(dict.fromkeys([u.strip() for u in urls if u.strip()] + URL_RE.findall(note)))[:5]
             sources = []
@@ -1820,30 +1891,39 @@ def run_task(rid, preset, note, urls, files, email, services=(), destinations=()
             sources.extend(native_results)
             prompt = build_prompt(preset, note, sources)
             model = VISION_MODEL if images or preset.get("vision") else TEXT_MODEL
+            latest_raw = ""
             if run_local_ai:
                 last_update = 0.0
                 def stream_update(text):
-                    nonlocal last_update
+                    nonlocal last_update, latest_raw
+                    latest_raw = text
+                    if cancel_event.is_set():
+                        return
                     now = time.monotonic()
                     if now - last_update >= 0.4:
-                        update_run(rid, status="running", detail="Generating response", output=text)
+                        update_run(rid, status="running", detail="Generating response",
+                                   output=_visible_stream_text(text), raw_output=text)
                         last_update = now
-                out = chat(prompt, model, images or None, num_ctx=16384, on_update=stream_update)
+                out = chat(prompt, model, images or None, num_ctx=16384,
+                           on_update=stream_update, cancel_event=cancel_event, run_id=rid)
             elif native_results:
                 out = "\n\n".join(f"{result['label']}:\n{result['text']}"
                                   for result in native_results)
             else:
                 raise ValueError("Enable local AI or select a native app AI task.")
+            if cancel_event.is_set():
+                update_run(rid, status="cancelled", detail="Stopped by user")
+                return
             if not out.strip():
                 raise RuntimeError("The selected AI task returned an empty result.")
-            update_run(rid, status="running", detail="", output=out)
+            update_run(rid, status="running", detail="", output=out, raw_output=latest_raw)
             immich_count = None
             if "immich" in destinations:
                 prog("Adding missing Immich photo descriptions")
                 immich_count = update_immich_descriptions(configured["immich"], immich_assets)
         initial_detail = (f"Added descriptions to {immich_count} Immich photos"
                           if immich_count else "")
-        update_run(rid, status="done", detail=initial_detail, output=out)
+        update_run(rid, status="done", detail=initial_detail, output=out, raw_output=latest_raw)
         delivery_errors = []
         account_id = (get_run(rid) or {}).get("account_id")
         configured = get_services(account_id)
@@ -1868,28 +1948,71 @@ def run_task(rid, preset, note, urls, files, email, services=(), destinations=()
         if delivery_errors:
             update_run(rid, status="error", detail=("Delivery failed: " + "; ".join(delivery_errors))[:500])
     except Exception as e:
-        log("task failed:", repr(e))
-        update_run(rid, status="error", detail=str(e)[:500])
+        if cancel_event.is_set():
+            update_run(rid, status="cancelled", detail="Stopped by user")
+        else:
+            log("task failed:", repr(e))
+            update_run(rid, status="error", detail=str(e)[:500])
+    finally:
+        with _chat_cancel_lock:
+            _chat_cancellations.pop(rid, None)
 
 
 def run_chat(rid, messages):
+    with _chat_cancel_lock:
+        cancel_event = _chat_cancellations.setdefault(rid, threading.Event())
+
     def prog(t):
-        update_run(rid, status="running", detail=t)
+        if not cancel_event.is_set():
+            update_run(rid, status="running", detail=t)
+
     try:
-        prog("Waiting for the PC")
-        with pc_job(prog):
+        if cancel_event.is_set():
+            update_run(rid, status="cancelled", detail="Stopped by user")
+            return
+        with pc_job(prog, cancel_event=cancel_event):
             last_update = 0.0
+            latest_raw = ""
             def stream_update(text):
-                nonlocal last_update
+                nonlocal last_update, latest_raw
+                latest_raw = text
+                if cancel_event.is_set():
+                    return
                 now = time.monotonic()
                 if now - last_update >= 0.4:
-                    update_run(rid, status="running", detail="Generating response", output=text)
+                    update_run(rid, status="running", detail="Generating response",
+                               output=_visible_stream_text(text), raw_output=text)
                     last_update = now
-            out = chat("", TEXT_MODEL, num_ctx=16384, messages=messages, on_update=stream_update)
-        update_run(rid, status="done", detail="", output=out)
+            out = chat("", TEXT_MODEL, num_ctx=16384, messages=messages,
+                       on_update=stream_update, cancel_event=cancel_event, run_id=rid)
+        if cancel_event.is_set():
+            update_run(rid, status="cancelled", detail="Stopped by user")
+        else:
+            update_run(rid, status="done", detail="", output=out, raw_output=latest_raw)
     except Exception as e:
-        log("chat failed:", repr(e))
-        update_run(rid, status="error", detail=str(e)[:500])
+        if cancel_event.is_set():
+            update_run(rid, status="cancelled", detail="Stopped by user")
+        else:
+            log("chat failed:", repr(e))
+            update_run(rid, status="error", detail=str(e)[:500])
+    finally:
+        with _chat_cancel_lock:
+            _chat_cancellations.pop(rid, None)
+
+
+def cancel_ai_run(rid, account_id=None):
+    run = get_run(rid, account_id)
+    if not run or run["kind"] not in ("chat", "task"):
+        raise LookupError("AI run not found.")
+    if run["status"] not in ("queued", "running"):
+        raise RuntimeError("This AI run is no longer active.")
+    with _chat_cancel_lock:
+        cancel_event = _chat_cancellations.setdefault(rid, threading.Event())
+        cancel_event.set()
+        response = _active_chat_responses.get(rid)
+    if response is not None:
+        response.close()
+    update_run(rid, status="cancelled", detail="Stopped by user")
 
 
 def enqueue_task(preset_id, note, urls, files, email, title=None, account_id=None,
@@ -1953,6 +2076,8 @@ def enqueue_task(preset_id, note, urls, files, email, title=None, account_id=Non
         raise ValueError("Set the Trilium MCP server URL in System settings.")
     first_line = note.strip().split("\n")[0][:50] if note.strip() else ""
     rid = new_run("task", title or (preset["name"] + (": " + first_line if first_line else "")), account_id=account_id)
+    with _chat_cancel_lock:
+        _chat_cancellations[rid] = threading.Event()
     put_job(("task", rid, preset, note, urls, files, email, services, destinations,
              nextcloud_path, native_apps, immich_jobs, run_local_ai))
     return rid
@@ -1980,6 +2105,8 @@ def enqueue_chat(note, account_id=None, history=None):
             if state["worker_busy"] or state["paused"] or jobs.qsize():
                 raise RuntimeError("The chatbot is unavailable while background work is active or paused.")
         rid = new_run("chat", "Chat", account_id=account_id)
+        with _chat_cancel_lock:
+            _chat_cancellations[rid] = threading.Event()
         jobs.put(("chat", rid, messages))
         _job_ready.set()
     return rid
