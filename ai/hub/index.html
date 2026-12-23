@@ -279,6 +279,17 @@ summary{cursor:pointer;padding:13px 0;font-weight:600}
           <label class="checkline"><input type="checkbox" id="ldNight">Run every night</label>
           <p><button class="btn" id="ldSave">Save</button> <button class="btn alt" id="ldScan">Try 5 now</button></p>
         </div>
+        <div class="card"><h3>Paperless-ngx AI tagging</h3>
+          <p class="mute">Wake the PC and let Paperless-ngx's AI tag new documents and fill in a missing correspondent and document type.</p>
+          <p class="mute" id="plAccount"></p>
+          <label class="checkline"><input type="checkbox" id="plNight">Run every night</label>
+          <label class="checkline"><input type="checkbox" id="plRename">Also replace titles</label>
+          <label class="checkline"><input type="checkbox" id="plCreate">Create new tags, correspondents and types</label>
+          <div class="row"><div><label for="plTime">Time</label><input id="plTime" type="time" value="02:00"></div>
+          <div><label for="plDays">Look back (days)</label><input id="plDays" type="number" min="1" max="3650"></div>
+          <div><label for="plMax">Maximum documents</label><input id="plMax" type="number" min="1" max="500"></div></div>
+          <p><button class="btn" id="plSave">Save</button> <button class="btn alt" id="plRun">Save and run now</button></p>
+        </div>
       </div>
     </details>
     <p><button class="btn alt" id="qRunNow">Run all waiting work now</button></p>
@@ -340,6 +351,19 @@ summary{cursor:pointer;padding:13px 0;font-weight:600}
       </div>
     </div>
     <p><button class="btn" id="saveServices">Save service connections</button></p>
+  </details>
+  <details class="settings-dropdown">
+    <summary>Paperless-ngx sign in</summary>
+    <p class="mute">Lets Paperless-ngx's own AI features use this PC. Needs version 3.0 or newer and an administrator account. Your password is used once and not stored.</p>
+    <div class="card">
+      <p id="plStatus"></p>
+      <label for="plUrl">Server URL</label><input id="plUrl" placeholder="http://paperless:8000">
+      <label for="plUser">Username</label><input id="plUser" autocomplete="off">
+      <label for="plPass">Password</label><input id="plPass" type="password" autocomplete="new-password">
+      <label for="plCode">Two-factor code (if enabled)</label><input id="plCode" inputmode="numeric" autocomplete="one-time-code">
+      <p><button class="btn" id="plSignIn">Sign in</button> <button class="btn alt" id="plUseAi">Use this PC's AI in Paperless</button> <button class="btn del" id="plSignOut">Sign out</button></p>
+      <p class="mute">"Use this PC's AI" turns on AI in Paperless and sets its model server to this PC. If document chat has no search index yet, it sets one up that runs on the Paperless server. Wake the PC before using Suggest or chat inside Paperless.</p>
+    </div>
   </details>
   <details class="settings-dropdown">
     <summary>PC power and runtime controls</summary>
@@ -404,7 +428,38 @@ function openTab(id){
   if(id==="sys")loadSys();
   if(id==="briefing")loadLatestBriefing();
 }
-function fillAll(){fillCustom();fillPresets();fillSched();fillServices()}
+function fillAll(){fillCustom();fillPresets();fillSched();fillServices();loadPaperless()}
+
+// ----- Paperless-ngx -----
+function fillPaperless(p){
+  $("#plStatus").textContent=p.signed_in?"Signed in as "+p.username:"Not signed in";
+  $("#plAccount").textContent=p.signed_in?"Signed in as "+p.username+(p.last_run?" · last nightly run "+p.last_run:""):"Sign in under Settings first.";
+  $("#plUrl").value=p.url;$("#plUser").value=p.username;$("#plPass").value="";$("#plCode").value="";
+  $("#plNight").checked=p.enabled;$("#plRename").checked=p.rename;$("#plCreate").checked=p.create;
+  $("#plTime").value=p.time;$("#plDays").value=p.days;$("#plMax").value=p.max;
+  $("#plUseAi").disabled=$("#plSignOut").disabled=$("#plRun").disabled=!p.signed_in;
+}
+async function loadPaperless(){
+  const generation=accountGeneration;
+  try{const j=await api("GET","/api/paperless");if(generation===accountGeneration)fillPaperless(j.paperless)}
+  catch(e){if(generation===accountGeneration)$("#plStatus").textContent="Could not load Paperless-ngx settings: "+e.message}
+}
+async function paperlessAction(method,path,body,done){
+  try{const j=await api(method,"/api/paperless"+path,body);fillPaperless(j.paperless);toast(done);return j}
+  catch(e){toast(e.message)}
+}
+const paperlessSchedule=done=>paperlessAction("PUT","/schedule",{enabled:$("#plNight").checked,time:$("#plTime").value,
+  days:$("#plDays").value,max:$("#plMax").value,rename:$("#plRename").checked,create:$("#plCreate").checked},done);
+$("#plSignIn").onclick=()=>paperlessAction("POST","/sign-in",{url:$("#plUrl").value,username:$("#plUser").value,
+  password:$("#plPass").value,code:$("#plCode").value},"Signed in");
+$("#plSignOut").onclick=()=>paperlessAction("POST","/sign-out",{},"Signed out");
+$("#plUseAi").onclick=()=>paperlessAction("POST","/use-pc-ai",{},"Paperless-ngx now uses this PC's AI");
+$("#plSave").onclick=()=>paperlessSchedule("Saved");
+$("#plRun").onclick=async()=>{
+  if(!await paperlessSchedule("Saved"))return;
+  const j=await paperlessAction("POST","/run",{},"Started. Follow it under History.");
+  if(j)openRunInAsk(j.id);
+};
 
 function fillServices(){
   for(const name of ["homeassistant","nextcloud","immich","trilium"]){
@@ -920,7 +975,7 @@ async function openRunInAsk(id,knownRun=null){
     chatProgressBubble=makeProgressBubble(run.id,"run");
     updateProgressBubble(chatProgressBubble,run.detail||run.status,
       run.raw_output||run.output||run.detail||"");
-    chatCanStop=["chat","task"].includes(run.kind)&&["queued","running"].includes(run.status);
+    chatCanStop=["chat","task","paperless"].includes(run.kind)&&["queued","running"].includes(run.status);
     $("#chatStatus").textContent=run.detail||run.status;
     $("#chatSend").disabled=chatCanStop;
     $("#chatStop").disabled=!chatCanStop;

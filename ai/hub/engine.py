@@ -716,6 +716,8 @@ _power_lock = threading.Lock()
 _health_lock = threading.Lock()
 queue_schedule = None  # set by the job queue
 power_blockers = []  # callables; any True keeps the PC on
+job_handlers = {}  # extra job kinds, added by integrations
+tick_hooks = []  # called for each account on every scheduler tick
 _health = {"pc_up": None, "pc_on": None, "active_sessions": None,
            "session_check_ok": False, "session_state": "unknown", "checked": None}
 
@@ -2002,7 +2004,7 @@ def run_chat(rid, messages):
 
 def cancel_ai_run(rid, account_id=None):
     run = get_run(rid, account_id)
-    if not run or run["kind"] not in ("chat", "task"):
+    if not run or run["kind"] not in ("chat", "task", "paperless"):
         raise LookupError("AI run not found.")
     if run["status"] not in ("queued", "running"):
         raise RuntimeError("This AI run is no longer active.")
@@ -2413,6 +2415,11 @@ def tick(now=None):
                         send_briefing(r["id"])
                     except Exception as e:
                         update_run(r["id"], auto=0, detail=f"Email failed: {e}")
+        for hook in tick_hooks:
+            try:
+                hook(aid, now)
+            except Exception as e:
+                log("scheduled integration failed:", e)
         for sc in get_schedules(aid):
             if not sc.get("enabled", True):
                 continue
@@ -2469,6 +2476,8 @@ def worker_loop():
                 run_task(*job[1:])
             elif job[0] == "chat":
                 run_chat(*job[1:])
+            elif job[0] in job_handlers:
+                job_handlers[job[0]](*job[1:])
         except Exception as e:
             log("worker error:", repr(e))
         finally:

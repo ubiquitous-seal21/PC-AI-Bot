@@ -9,6 +9,7 @@ from flask import Flask, jsonify, request, send_from_directory, session
 
 import engine as E
 import jobqueue as Q
+import paperless as P
 
 PASSWORD = os.environ.get("HUB_PASSWORD", "")
 if len(PASSWORD) < 8:
@@ -26,6 +27,7 @@ app.config["PERMANENT_SESSION_LIFETIME"] = datetime.timedelta(hours=12)
 app.secret_key = hashlib.sha256(("hub-session|" + PASSWORD).encode()).digest()
 app.register_blueprint(Q.api)
 app.register_blueprint(Q.ui)
+app.register_blueprint(P.api)
 
 _fails = {}
 _fail_lock = threading.Lock()
@@ -236,7 +238,7 @@ def send_run(rid):
 def cancel_run(rid):
     try:
         run = E.get_run(rid, current_account_id())
-        if run and run["kind"] in ("chat", "task"):
+        if run and run["kind"] in ("chat", "task", "paperless"):
             E.cancel_ai_run(rid, current_account_id())
         else:
             E.cancel_briefing(rid, current_account_id())

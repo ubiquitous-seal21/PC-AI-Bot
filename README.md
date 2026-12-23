@@ -563,6 +563,29 @@ Connection settings and capabilities:
   trigger Trilium's own chat UI. Results can also be created beneath the
   configured parent note.
 
+#### Paperless-ngx AI
+
+Paperless-ngx 3.0 or newer has its own AI features (suggestions, similar
+documents and document chat). This runs them on the gaming PC's Ollama.
+
+1. In **Settings → Paperless-ngx sign in**, enter the address (as reachable from
+   the hub), an administrator username and password, and a two-factor code if
+   you use one. Only the returned API token is stored, in `data/hub.db`.
+2. Click **Use this PC's AI in Paperless**. This changes Paperless's application
+   configuration: AI on, Ollama backend, `TEXT_MODEL`, and `OLLAMA_URL`. The
+   Paperless server must be able to reach that address. If no embedding backend
+   is set, it selects `huggingface`, which runs on the Paperless server.
+3. Under **Automations → PC worker → Nightly maintenance**, turn on
+   **Paperless-ngx AI tagging**.
+
+The nightly run wakes the PC only if there are new documents. It adds tags and
+fills a blank correspondent or document type. Replacing titles and creating new
+tags, correspondents and types are off by default. Dates and storage paths are
+never changed. It does not need the PC worker or `QUEUE_TOKEN`.
+
+**Suggest** and chat inside Paperless do not wake the PC. Wake it from the hub
+first, and note that automatic shutdown does not see that use.
+
 #### Create a scheduled task
 
 1. In **Ask**, choose **Schedule**, enter a name and preset, then set the time

@@ -22,6 +22,6 @@ RUN arch="$(dpkg --print-architecture)" && case "$arch" in \
  && rm -rf /tmp/docker /tmp/docker.tgz
 RUN pip install --no-cache-dir flask waitress requests trafilatura pypdf faster-whisper "yt-dlp[default]"
 WORKDIR /app
-COPY engine.py app.py jobqueue.py jobkinds.py index.html ./
+COPY engine.py app.py jobqueue.py jobkinds.py paperless.py index.html ./
 # Refresh yt-dlp on every start; video sites change often and old versions break.
 CMD ["sh", "-c", "pip install -U -q 'yt-dlp[default]' || true; exec python -u app.py"]
