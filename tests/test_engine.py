@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from contextlib import nullcontext
 from unittest.mock import patch
 
 
@@ -132,6 +133,14 @@ class EngineSafetyTests(unittest.TestCase):
         ), patch.object(self.e, "send_magic") as send_magic:
             with self.assertRaisesRegex(RuntimeError, "PC is on, but Ollama"):
                 self.e.ensure_pc(timeout=0)
+            send_magic.assert_not_called()
+
+    def test_ensure_pc_stops_immediately_when_cancelled(self):
+        cancel_event = threading.Event()
+        cancel_event.set()
+        with patch.object(self.e, "send_magic") as send_magic:
+            with self.assertRaisesRegex(InterruptedError, "AI run stopped"):
+                self.e.ensure_pc(cancel_event=cancel_event)
             send_magic.assert_not_called()
 
     def test_native_app_wake_does_not_require_ollama(self):
@@ -368,13 +377,13 @@ class EngineSafetyTests(unittest.TestCase):
         self.assertEqual(result, "Reply")
         self.assertEqual(post.call_args.kwargs["json"]["messages"], messages)
 
-    def test_chat_streams_visible_output_without_exposing_thinking(self):
+    def test_chat_stream_preserves_raw_thinking_and_returns_visible_answer(self):
         class StreamResponse:
             def __init__(self):
                 self.lines = [
                     b'{"message":{"content":"Hello "}}',
-                    b'{"message":{"content":"<thi"}}',
-                    b'{"message":{"content":"nk>private</think>world"}}',
+                    b'{"message":{"thinking":"private reasoning"}}',
+                    b'{"message":{"content":"world"}}',
                 ]
                 self.closed = False
 
@@ -392,10 +401,41 @@ class EngineSafetyTests(unittest.TestCase):
         with patch.object(self.e.requests, "post", return_value=response) as post:
             result = self.e.chat("Prompt", self.e.TEXT_MODEL, on_update=updates.append)
         self.assertEqual(result, "Hello world")
-        self.assertNotIn("private", " ".join(updates))
-        self.assertEqual(updates[-1], "Hello world")
+        self.assertIn("<think>private reasoning</think>", updates[-1])
+        self.assertTrue(updates[-1].endswith("Hello world"))
         self.assertTrue(response.closed)
         self.assertTrue(post.call_args.kwargs["json"]["stream"])
+
+    def test_chat_run_persists_raw_stream_and_clean_answer(self):
+        rid = self.e.new_run("chat", "Chat", account_id=21)
+
+        def stream_chat(*args, on_update, **kwargs):
+            on_update("<think>private reasoning</think>Hello")
+            return "Hello"
+
+        with patch.object(self.e, "pc_job", return_value=nullcontext()), patch.object(
+            self.e, "chat", side_effect=stream_chat
+        ):
+            self.e.run_chat(rid, [{"role": "user", "content": "Question"}])
+
+        run = self.e.get_run(rid, 21)
+        self.assertEqual(run["status"], "done")
+        self.assertEqual(run["output"], "Hello")
+        self.assertEqual(run["raw_output"], "<think>private reasoning</think>Hello")
+
+    def test_cancel_chat_stops_active_run_and_closes_stream(self):
+        rid = self.e.new_run("chat", "Chat", account_id=19)
+        response = type("Response", (), {"close": lambda self: setattr(self, "closed", True)})()
+        self.e._chat_cancellations[rid] = threading.Event()
+        self.e._active_chat_responses[rid] = response
+
+        self.e.cancel_ai_run(rid, account_id=19)
+
+        self.assertTrue(self.e._chat_cancellations[rid].is_set())
+        self.assertTrue(response.closed)
+        self.assertEqual(self.e.get_run(rid, 19)["status"], "cancelled")
+        self.e._chat_cancellations.pop(rid, None)
+        self.e._active_chat_responses.pop(rid, None)
 
     def test_clean_briefing_rejects_bad_values(self):
         settings = self.e.clean_briefing({

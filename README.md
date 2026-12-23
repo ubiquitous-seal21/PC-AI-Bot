@@ -490,7 +490,7 @@ This is a deliberate manual power-off command. Confirm no unsaved work is open f
 
 ---
 
-## Phase 10: Open and authenticate the dashboard
+## Phase 10: Open and authenticate the hub
 
 On a browser inside the same LAN:
 
@@ -502,10 +502,8 @@ Log in with `HUB_PASSWORD`.
 
 Verify:
 
-- The header shows the PC state.
-- The **Chatbot** tab exists.
-- The desktop side widgets appear.
-- The **System** tab lists email, recipients, FreshRSS, and Ollama readiness.
+- The **Ask** tab opens by default and the header shows the PC state.
+- **Settings** lists email, recipients, FreshRSS, Ollama readiness, and worker status.
 
 ### Connect apps and schedule AI work
 
@@ -517,13 +515,13 @@ these are distinct options rather than an automatic app-wide AI agent.
 
 #### Add a service connection
 
-1. Sign in to the dashboard and open **System → Connect AI data sources and
+1. Sign in to the hub and open **Settings → Connect AI data sources and
    destinations**.
 2. Enter each app's base URL as reachable **from the hub container** (for
    example, a Docker service name and port), plus the app-specific credential
    and optional settings below. Do not put credentials in the URL.
 3. Click **Save local services**. The app becomes selectable in **Ask** and
-   **Scheduled** when its connection is configured. Secrets are stored per hub
+   scheduled tasks when its connection is configured. Secrets are stored per hub
    account in the local SQLite database and never returned to the browser;
    protect `data/` and its backups. Leave a secret blank to retain it, or use
    **Disconnect** to remove the connection.
@@ -567,7 +565,8 @@ Connection settings and capabilities:
 
 #### Create a scheduled task
 
-1. Open **Scheduled**, choose a name and preset, then set the time and days.
+1. In **Ask**, choose **Schedule**, enter a name and preset, then set the time
+   and days.
 2. Enter a concrete request (for example, “Ask Home Assistant whether any
    windows are open and summarize the result”). Add links if needed.
 3. Choose any **Service data to process** sources to give the hub's local model
@@ -579,7 +578,12 @@ Connection settings and capabilities:
    Home Assistant, Nextcloud, or Immich work. Trilium MCP requires the local
    model; reading connected sources, links, files, or writing Immich
    descriptions also requires it.
-5. Optionally select result destinations and email, then click **Add**.
+5. Optionally select result destinations and email, then click **Schedule**.
+
+Recurring tasks scheduled within the **Nightly maintenance** window are listed in
+that section automatically. The default window is 00:00–06:00 local time; change
+the start or end time there to regroup existing and future schedules. This only
+changes where schedules are listed, not when or how they run.
 
 At the scheduled time, the hub wakes the PC, runs the selected work, and lets
 the idle manager power it off afterwards when safe. Native app tasks run only
@@ -587,12 +591,12 @@ when explicitly selected; the hub does not scan connected apps for arbitrary
 pending AI jobs or infer tasks on their behalf. The same source and result
 connections can be used for immediate local-model runs from **Ask**.
 
-The dashboard distinguishes the PC being reachable from Ollama being ready. If
+The Settings status view distinguishes the PC being reachable from Ollama being ready. If
 the PC is on but Ollama is unavailable, check the `ollama` service on the PC
 instead of repeatedly sending Wake-on-LAN packets.
 Health and desktop-session checks refresh in the background so a slow or
-unreachable PC does not block dashboard requests. Chat retains recent messages
-as context in the open page; clearing, reloading, logging out, or switching
+unreachable PC does not block hub requests. Chat retains recent messages
+as context in the open page; reloading, logging out, or switching
 accounts clears that context.
 
 Keep automatic shutdown disabled:
@@ -713,10 +717,12 @@ Manual **Power off the PC** remains an override and is always deliberate.
 Only after email, wake, SSH, Ollama, briefing, and desktop-safety tests pass:
 
 1. Set `IDLE_OFF_MIN=30` or longer.
-2. Open **Scheduled**.
-3. Create a one-off task for the next few minutes.
-4. Confirm the run executes once.
-5. Confirm it emails once.
+2. In **Ask**, choose **Schedule**, select today's day, and set a time a few
+   minutes ahead.
+3. Confirm the run executes at that time.
+4. Confirm it appears under **Nightly maintenance** if that time is in the
+   configured window; otherwise it remains under **Tasks and runs**.
+5. Confirm it emails once, then remove the test schedule.
 6. Restart the container.
 7. Confirm interrupted runs are visible in History.
 8. Resume manually if the hub remains paused.
@@ -863,7 +869,7 @@ To disable all AI and automatic shutdown immediately:
 IDLE_OFF_MIN=0
 ```
 
-Then open **Pause AI** in the dashboard.
+Then open **Pause AI** in **Settings**.
 
 To stop the server completely:
 

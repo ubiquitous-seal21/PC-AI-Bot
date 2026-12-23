@@ -17,8 +17,8 @@ nav{position:sticky;top:90px;align-self:start;display:flex;flex-direction:column
 nav button{width:100%;padding:10px 12px;text-align:left;background:none;border:0;border-radius:7px;color:var(--muted);font:inherit;cursor:pointer}
 nav button:hover{background:var(--surface-soft);color:var(--ink)}
 nav button.on{background:var(--accent-soft);color:var(--accent);font-weight:650}
-.workspace{display:grid;grid-template-columns:minmax(0,1fr) 256px;gap:20px;align-items:start;min-width:0}
-.panel,.widget{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.workspace{display:block;min-width:0}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
 .panel{padding:24px}
 h2{font-size:18px;letter-spacing:-.025em;margin:0 0 8px}
 h3{font-size:14px;margin:0 0 6px}
@@ -50,15 +50,6 @@ pre.out{white-space:pre-wrap;font:inherit;background:var(--surface-soft);border:
 .hide{display:none!important}
 .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 table{width:100%;border-collapse:collapse}td,th{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left;font-size:14px;vertical-align:top}
-.side{display:flex;flex-direction:column;gap:12px}
-.widget{padding:16px;min-width:0}
-.widget h2{font-size:14px;margin-bottom:8px}
-.widget #widgetErrors{white-space:pre-wrap;overflow-wrap:anywhere}
-.widget .row{align-items:center;justify-content:space-between}
-.widget .row>*{flex:0 1 auto;min-width:0}
-.widget .row h2{flex:1;margin:0}
-.widget .row button{padding:5px 9px;font-size:12px}
-.widget pre{overflow:auto}
 .chatLog{flex:1;min-height:220px;max-height:calc(100vh - 430px);overflow:auto;padding:4px 0}
 .chatMessage{border:1px solid var(--line);border-radius:9px;padding:12px 14px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .chatMessage.user{margin-left:8%;background:var(--accent-soft);border-color:transparent}
@@ -85,13 +76,6 @@ table{width:100%;border-collapse:collapse}td,th{padding:10px 8px;border-bottom:1
 .schedule-fields label{margin-top:0}
 .chatMessage .progress-output{margin:8px 0 0;padding-top:8px;border-top:1px solid var(--line)}
 .chatMessage .progress-open{margin-top:9px;padding:5px 9px;font-size:12px}
-.dashboard-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
-.dashboard-stat{padding:16px;border:1px solid var(--line);border-radius:9px;background:var(--surface-soft)}
-.dashboard-stat span{display:block;color:var(--muted);font-size:12px}
-.dashboard-stat strong{display:block;margin-top:5px;font-size:21px;letter-spacing:-.03em}
-.dashboard-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
-.dashboard-news{height:340px}
-.dashboard-runs{display:grid;gap:8px}
 .run-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}
 .run-row:last-child{border-bottom:0}
 .run-row>div:first-child{min-width:0}
@@ -104,9 +88,6 @@ table{width:100%;border-collapse:collapse}td,th{padding:10px 8px;border-bottom:1
 .history-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .history-heading h2{margin:0}
 .clear-history{font-size:13px;padding:7px 10px!important}
-.worker-state{display:flex;align-items:center;gap:9px}
-.worker-dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}
-.worker-dot.online{background:var(--good)}
 .choice-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:4px 16px}
 .choice-grid label,.checkline{display:flex;gap:8px;align-items:flex-start;color:var(--ink);margin:7px 0}
 .choice-grid input,.checkline input{margin-top:5px}
@@ -129,8 +110,8 @@ summary{cursor:pointer;padding:13px 0;font-weight:600}
 .dragHandle{cursor:grab;user-select:none;color:var(--muted);font-size:18px;line-height:1;padding:6px 4px}
 .focusCard.dragging{opacity:.45}
 .focusCard.dragOver{outline:2px dashed var(--accent);outline-offset:-2px}
-@media(max-width:1120px){main{grid-template-columns:160px minmax(0,1fr);gap:18px;padding:20px}.workspace{grid-template-columns:minmax(0,1fr)}.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){header{padding:10px 16px}main{display:block;padding:14px 14px 28px;overflow-x:clip}nav{position:static;flex-direction:row;overflow-x:auto;margin:0 0 14px;padding-bottom:4px;gap:2px}nav button{width:auto;flex:0 0 auto;padding:8px 7px;font-size:12px}.workspace{display:block}.panel{padding:18px}.side{grid-template-columns:1fr;margin-top:14px}.account-panel{right:0}.chat-page:not(.hide){min-height:calc(100vh - 145px)}.chatLog{min-height:180px;max-height:calc(100vh - 365px)}.composer{padding:9px}.composer-toolbar{gap:5px}.composer-toolbar select{min-width:92px;max-width:38%;font-size:12px;padding:7px}.composer-toolbar #preset{min-width:90px;max-width:none}.dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-columns{grid-template-columns:1fr}.dashboard-news{height:300px}.status-grid,.integrations-grid{grid-template-columns:1fr}.schedule-fields{grid-template-columns:minmax(0,1fr) 112px}}
+@media(max-width:1120px){main{grid-template-columns:160px minmax(0,1fr);gap:18px;padding:20px}}
+@media(max-width:700px){header{padding:8px 10px;gap:7px;min-height:52px}header h1{font-size:14px}header h1:before{display:none}#activityState{display:none}main{display:block;padding:8px 8px 12px;overflow-x:clip}nav{position:static;flex-direction:row;overflow-x:auto;margin:0 0 8px;padding-bottom:3px;gap:2px}nav button{width:auto;flex:0 0 auto;padding:7px 9px;font-size:13px}.workspace{display:block}.panel{padding:12px;border-radius:8px}.account-panel{right:0}.chat-page:not(.hide){min-height:calc(100dvh - 105px)}.chatLog{min-height:25vh;max-height:calc(100dvh - 250px)}.chatMessage.user{margin-left:3%}.chatMessage.ai{margin-right:3%}.composer{position:sticky;bottom:0;padding:8px;margin-top:8px;border-radius:8px;box-shadow:none}.composer-toolbar{gap:5px;flex-wrap:wrap}.composer-toolbar select{min-width:0;max-width:100%;font-size:13px;padding:7px;flex:1}.composer-toolbar #preset{min-width:0;max-width:100%}.composer-toolbar .btn{padding:7px 10px}.status-grid,.integrations-grid{grid-template-columns:1fr}.schedule-fields{grid-template-columns:minmax(0,1fr) 112px}}
 </style>
 </head>
 <body>
@@ -146,28 +127,6 @@ summary{cursor:pointer;padding:13px 0;font-weight:600}
 <main>
 <nav id="tabs"></nav>
 <div class="workspace"><div id="work">
-
-<section id="t-dashboard" class="panel hide">
-  <h2>Today</h2>
-  <p class="mute section-intro">A live view of the hub, recent work, and the latest news briefing.</p>
-  <div class="dashboard-grid">
-    <div class="dashboard-stat"><span>Hub uptime</span><strong id="dashboardUptime">Starting…</strong></div>
-    <div class="dashboard-stat"><span>PC / model</span><strong id="dashboardPc">Checking…</strong></div>
-    <div class="dashboard-stat"><span>Completed this week</span><strong id="dashboardCompleted">0</strong></div>
-    <div class="dashboard-stat"><span>Connected services</span><strong id="dashboardConnections">0 / 4</strong></div>
-  </div>
-  <div class="dashboard-columns">
-    <div class="card">
-      <div class="row"><h3>Latest briefing</h3><button class="btn alt fixed" id="openBriefing">Briefing</button></div>
-      <p id="dashboardNewsStatus" class="mute">Checking for a recent briefing…</p>
-      <iframe id="dashboardNews" class="dashboard-news hide" sandbox="" title="Latest briefing"></iframe>
-    </div>
-    <div class="card">
-      <div class="row"><h3>Recent accomplishments</h3><button class="btn alt fixed" id="dashboardHistory">All history</button></div>
-      <div id="dashboardRuns" class="dashboard-runs"><p class="mute">Loading recent work…</p></div>
-    </div>
-  </div>
-</section>
 
 <section id="t-briefing" class="panel">
   <h2>Briefing</h2>
@@ -206,42 +165,46 @@ summary{cursor:pointer;padding:13px 0;font-weight:600}
           <label for="workUrls">Links (one per line)</label><textarea id="workUrls" placeholder="Paste links to articles, videos, or pages"></textarea>
           <label for="workFiles">Files and photos</label><input type="file" id="workFiles" multiple>
           <p class="mute">Connected services are set up in Settings. Queue attachments are limited to 15 MB total.</p>
-          <label class="checkline"><input type="checkbox" id="queueUrgent">Wake the PC as soon as possible for queued work</label>
           <h3>Use connected services</h3>
+          <p class="mute">Checked services provide data as context for this request.</p>
           <div class="choice-grid">
-            <label><input type="checkbox" name="services" value="homeassistant">Home Assistant states</label>
-            <label><input type="checkbox" name="services" value="nextcloud">Nextcloud files</label>
-            <label><input type="checkbox" name="services" value="immich">Immich photos</label>
-            <label><input type="checkbox" name="services" value="trilium">Trilium notes</label>
+            <label><input type="checkbox" name="services" value="homeassistant">Home Assistant</label>
+            <label><input type="checkbox" name="services" value="nextcloud">Nextcloud</label>
+            <label><input type="checkbox" name="services" value="immich">Immich</label>
+            <label><input type="checkbox" name="services" value="trilium">Trilium</label>
           </div>
-          <label for="askNcPath">Nextcloud source folder</label><input id="askNcPath" placeholder="Documents/AI">
-          <h3>Run app-specific AI actions (scheduled/local tasks)</h3>
-          <div class="choice-grid">
-            <label><input type="checkbox" name="sNativeApps" value="homeassistant">Home Assistant conversation agent</label>
-            <label><input type="checkbox" name="sNativeApps" value="nextcloud">Nextcloud Assistant</label>
-            <label><input type="checkbox" name="sNativeApps" value="immich">Immich native jobs</label>
-            <label><input type="checkbox" name="sNativeApps" value="trilium">Trilium MCP tools</label>
-          </div>
-          <div class="choice-grid">
-            <label><input type="checkbox" name="sImmichJobs" value="refresh-faces">Refresh Immich faces</label>
-            <label><input type="checkbox" name="sImmichJobs" value="refresh-metadata">Refresh Immich metadata</label>
-            <label><input type="checkbox" name="sImmichJobs" value="regenerate-thumbnail">Regenerate thumbnails</label>
-            <label><input type="checkbox" name="sImmichJobs" value="transcode-video">Transcode videos</label>
-          </div>
-          <label for="sTriQuery">Trilium search (optional)</label><input id="sTriQuery" placeholder="Words or #label">
-          <label for="sNcPath">Nextcloud folder for scheduled runs</label><input id="sNcPath" placeholder="Documents/AI">
-          <h3>Send the result to</h3>
-          <div class="choice-grid">
-            <label><input type="checkbox" name="destinations" value="homeassistant">Home Assistant notification</label>
-            <label><input type="checkbox" name="destinations" value="nextcloud">Nextcloud Markdown file</label>
-            <label><input type="checkbox" name="destinations" value="immich">Add captions to matching Immich photos</label>
-            <label><input type="checkbox" name="destinations" value="trilium">Trilium note</label>
-          </div>
-          <label class="checkline"><input type="checkbox" id="emailIt">Email me the result</label>
+          <details class="source-details" id="advancedServiceOptions">
+            <summary>Additional service actions and outputs</summary>
+            <label class="checkline"><input type="checkbox" id="queueUrgent">Wake the PC as soon as possible for queued work</label>
+            <h3>Run app-specific AI actions (scheduled/local tasks)</h3>
+            <div class="choice-grid">
+              <label><input type="checkbox" name="sNativeApps" value="homeassistant">Home Assistant conversation agent</label>
+              <label><input type="checkbox" name="sNativeApps" value="nextcloud">Nextcloud Assistant</label>
+              <label><input type="checkbox" name="sNativeApps" value="immich">Immich native jobs</label>
+              <label><input type="checkbox" name="sNativeApps" value="trilium">Trilium MCP tools</label>
+            </div>
+            <div class="choice-grid">
+              <label><input type="checkbox" name="sImmichJobs" value="refresh-faces">Refresh Immich faces</label>
+              <label><input type="checkbox" name="sImmichJobs" value="refresh-metadata">Refresh Immich metadata</label>
+              <label><input type="checkbox" name="sImmichJobs" value="regenerate-thumbnail">Regenerate thumbnails</label>
+              <label><input type="checkbox" name="sImmichJobs" value="transcode-video">Transcode videos</label>
+            </div>
+            <label for="askNcPath">Nextcloud source folder</label><input id="askNcPath" placeholder="Documents/AI">
+            <label for="sTriQuery">Trilium search (optional)</label><input id="sTriQuery" placeholder="Words or #label">
+            <label for="sNcPath">Nextcloud folder for scheduled runs</label><input id="sNcPath" placeholder="Documents/AI">
+            <h3>Send the result to</h3>
+            <div class="choice-grid">
+              <label><input type="checkbox" name="destinations" value="homeassistant">Home Assistant notification</label>
+              <label><input type="checkbox" name="destinations" value="nextcloud">Nextcloud Markdown file</label>
+              <label><input type="checkbox" name="destinations" value="immich">Add captions to matching Immich photos</label>
+              <label><input type="checkbox" name="destinations" value="trilium">Trilium note</label>
+            </div>
+            <label class="checkline"><input type="checkbox" id="emailIt">Email me the result</label>
+          </details>
         </div>
       </details>
       <button class="btn" id="chatSend">Send</button>
-      <button class="btn alt" id="chatClear" title="Clear conversation">Clear</button>
+      <button class="btn del" id="chatStop" title="Stop the active AI response" disabled>Stop</button>
     </div>
     <div id="chatStatus" class="mute" role="status" aria-live="polite"></div>
   </div>
@@ -288,6 +251,19 @@ summary{cursor:pointer;padding:13px 0;font-weight:600}
     <p id="qState" class="mute section-intro"></p>
     <details class="automation-details">
       <summary>Nightly maintenance</summary>
+      <div class="card">
+        <h3>Night window</h3>
+        <p class="mute">Recurring schedules in this local-time window are automatically listed here. Their run time and execution settings are unchanged.</p>
+        <div class="row">
+          <div><label for="nightWindowStart">Starts</label><input id="nightWindowStart" type="time" value="00:00"></div>
+          <div><label for="nightWindowEnd">Ends</label><input id="nightWindowEnd" type="time" value="06:00"></div>
+          <div class="fixed"><button class="btn alt" id="saveNightWindow">Save window</button></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Scheduled tasks in this window</h3>
+        <div id="nightSchedules"></div>
+      </div>
       <div class="integrations-grid">
         <div class="card"><h3>Immich photo descriptions</h3>
           <p class="mute">Find new photos without descriptions overnight and write captions back to Immich.</p>
@@ -317,8 +293,9 @@ summary{cursor:pointer;padding:13px 0;font-weight:600}
 
 <section id="t-sys" class="panel hide">
   <h2>Settings</h2>
-  <p class="mute section-intro">Manage account services, model connections, and how the PC is controlled.</p>
+  <p class="mute section-intro">Live system status and account configuration.</p>
   <div id="sysInfo" class="status-grid"></div>
+  <div class="card"><div class="row"><h3>Recent errors</h3><button class="btn alt fixed" id="clearErrors" type="button">Clear errors</button></div><pre id="sysErrors" class="out">None</pre></div>
   <details class="settings-dropdown">
     <summary>Preset library</summary>
     <p class="mute">Save reusable instructions for conversations, tasks, and scheduled work.</p>
@@ -371,19 +348,14 @@ summary{cursor:pointer;padding:13px 0;font-weight:600}
     <p class="mute">The hub only powers off a PC it woke itself, after it has been idle. This switch resets when the hub restarts or next wakes the PC.</p>
   </details>
 </section>
-</div><aside class="side" id="sideWidgets">
-  <div class="widget"><h2>Connected services</h2><div id="widgetConnections" class="mute">Checking…</div></div>
-  <div class="widget"><h2>PC worker</h2><div class="worker-state"><span class="worker-dot" id="workerDot"></span><span id="widgetWorker" class="mute">Checking…</span></div></div>
-  <div class="widget"><h2>Next scheduled</h2><div id="widgetNext" class="mute">No upcoming tasks</div></div>
-  <div class="widget"><div class="row"><h2>Recent errors</h2><button class="btn alt" id="clearErrors" type="button">Clear</button></div><div id="widgetErrors" class="mute">None</div></div>
-</aside></div>
+</div></div>
 </main>
 </div>
 <div id="toast"></div>
 
 <script>
 const $ = s => document.querySelector(s);
-const TABS = [["dashboard","Dashboard"],["work","Ask"],["automations","Automations"],["briefing","Briefing"],["hist","History"],["sys","Settings"]];
+const TABS = [["work","Ask"],["automations","Automations"],["briefing","Briefing"],["hist","History"],["sys","Settings"]];
 const DAYS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 let S=null;
 let accountGeneration=0;
@@ -410,7 +382,7 @@ async function start(){
   fillAccounts();
   const nav=$("#tabs");nav.textContent="";
   TABS.forEach(([id,name],i)=>nav.append(el("button",{textContent:name,id:"tab-"+id,on:{click:()=>openTab(id)}})));
-  fillAll();renderStatus(S);openTab(location.hash.slice(1)||"dashboard");
+  fillAll();renderStatus(S);openTab(location.hash.slice(1)||"work");
 }
 
 function fillAccounts(){
@@ -424,10 +396,9 @@ function openTab(id){
   if(["ask","chat"].includes(id))id="work";
   if(["custom","sched","queue"].includes(id))id="automations";
   if(id==="presets")id="sys";
-  if(!TABS.some(t=>t[0]===id))id="dashboard";
+  if(!TABS.some(t=>t[0]===id))id="work";
   location.hash=id;
   TABS.forEach(([t])=>{$("#t-"+t).classList.toggle("hide",t!==id);$("#tab-"+t).classList.toggle("on",t===id)});
-  if(id==="dashboard")loadDashboard();
   if(id==="hist")loadHist();
   if(id==="automations")loadQueue(true);
   if(id==="sys")loadSys();
@@ -464,75 +435,6 @@ function fillServices(){
   $("#askNcPath").value=(S.services||{}).nextcloud?.source_folder||"";
   $("#sNcPath").value=(S.services||{}).nextcloud?.source_folder||"";
 }
-
-function formatUptime(startedAt){
-  if(!startedAt)return "Unknown";
-  const seconds=Math.max(0,Math.floor(Date.now()/1000-startedAt));
-  const days=Math.floor(seconds/86400),hours=Math.floor(seconds%86400/3600),minutes=Math.floor(seconds%3600/60);
-  return days?`${days}d ${hours}h`:`${hours}h ${minutes}m`;
-}
-function renderDashboardStats(s){
-  const status=s.status||{};
-  $("#dashboardUptime").textContent=formatUptime(s.hub_started_at);
-  $("#dashboardPc").textContent=!status.health_checked?"Checking…":status.pc_up?"Online":status.pc_on?"PC on":"Offline";
-  const connected=Object.values(s.services||{}).filter(service=>service.configured).length;
-  $("#dashboardConnections").textContent=`${connected} / 4`;
-  $("#workerDot").classList.toggle("online",!!(s.job_queue||{}).worker_online);
-  $("#widgetWorker").textContent=(s.job_queue||{}).worker_online?"Online and ready":"Waiting for PC worker";
-  const schedules=(s.schedules||[]).filter(schedule=>schedule.enabled!==false);
-  if(!schedules.length){$("#widgetNext").textContent="No scheduled tasks";return}
-  const now=new Date();
-  const upcoming=schedules.map(schedule=>{
-    const [hour,minute]=schedule.time.split(":").map(Number);
-    const dayOffset=Array.from({length:7},(_,i)=>(i+now.getDay()+6)%7)
-      .find(offset=>schedule.days.includes((now.getDay()+offset+6)%7));
-    if(dayOffset===undefined)return null;
-    const date=new Date(now);date.setDate(now.getDate()+dayOffset);date.setHours(hour,minute,0,0);
-    if(date<=now)date.setDate(date.getDate()+7);
-    return {schedule,date};
-  }).filter(Boolean).sort((a,b)=>a.date-b.date)[0];
-  if(!upcoming){$("#widgetNext").textContent="No upcoming tasks";return}
-  $("#widgetNext").textContent=`${upcoming.schedule.name} · ${upcoming.date.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"})} ${upcoming.schedule.time}`;
-}
-async function loadDashboard(){
-  const generation=accountGeneration;
-  try{
-    const [runs,queue]=await Promise.all([api("GET","/api/runs"),api("GET","/api/jobs")]);
-    if(generation!==accountGeneration)return;
-    const cutoff=Date.now()/1000-7*86400;
-    const finishedRuns=runs.filter(run=>run.status==="done"&&run.kind!=="briefing")
-      .map(run=>({...run,source:"run",completed:run.created}));
-    const finishedJobs=queue.jobs.filter(job=>job.status==="done")
-      .map(job=>({...job,source:"queue",completed:job.finished||job.created}));
-    $("#dashboardCompleted").textContent=finishedRuns.filter(run=>run.completed>=cutoff).length
-      +finishedJobs.filter(job=>job.completed>=cutoff).length;
-    const completed=[...finishedRuns,...finishedJobs].sort((a,b)=>b.completed-a.completed).slice(0,5);
-    const recent=$("#dashboardRuns");recent.textContent="";
-    if(!completed.length)recent.append(el("p",{class:"mute",textContent:"Completed tasks and conversations will appear here."}));
-    completed.forEach(run=>{
-      recent.append(el("div",{class:"run-row"},
-        el("div",{},el("strong",{textContent:run.title}),el("span",{class:"mute",textContent:new Date(run.completed*1000).toLocaleString()})),
-        el("button",{class:"btn alt",textContent:"Open",on:{click:()=>run.source==="queue"?openQueuedJob(run.id):openRunInAsk(run.id)}})));
-    });
-    const briefings=await api("GET","/api/runs?kind=briefing");
-    if(generation!==accountGeneration)return;
-    const briefing=briefings.find(run=>["ready","sent","running","queued","sending"].includes(run.status));
-    if(!briefing){
-      $("#dashboardNews").classList.add("hide");
-      $("#dashboardNewsStatus").textContent="No briefing yet. Build one from Briefing when news is ready.";
-      return;
-    }
-    const full=await api("GET","/api/runs/"+briefing.id);
-    if(generation!==accountGeneration)return;
-    $("#dashboardNewsStatus").textContent=full.title+" · "+(full.detail||full.status);
-    if(full.output){$("#dashboardNews").srcdoc=full.output;$("#dashboardNews").classList.remove("hide")}
-    else $("#dashboardNews").classList.add("hide");
-  }catch(error){
-    if(generation===accountGeneration)$("#dashboardRuns").textContent="Could not load dashboard activity: "+error.message;
-  }
-}
-$("#openBriefing").onclick=()=>openTab("briefing");
-$("#dashboardHistory").onclick=()=>openTab("hist");
 
 // ----- briefing tab -----
 let bPoll=null;
@@ -574,9 +476,9 @@ async function showBriefing(id){
   $("#cancelBriefingBtn").classList.toggle("hide",!cancellable);
   $("#sendBtn").disabled=r.status!=="ready";
   if(["ready","sent"].includes(r.status)){f.classList.remove("hide");f.srcdoc=r.output;$("#bStatus").textContent=r.title+" · "+(r.detail||"")+(r.emailed?" · emailed":"")}
-  else if(r.status==="error"){f.classList.add("hide");$("#bStatus").textContent="Failed: "+r.detail}
+  else if(r.status==="error"){f.classList.add("hide");$("#bStatus").textContent="Error: "+r.detail}
   else if(r.status==="cancelled"){f.classList.add("hide");$("#bStatus").textContent=r.title+" · Cancelled"}
-  else{$("#bStatus").textContent=r.title+" · "+(r.detail||"Working")+"...";bPoll=setTimeout(()=>showBriefing(id),3000)}
+  else{$("#bStatus").textContent=r.title+" · "+(r.detail||r.status);bPoll=setTimeout(()=>showBriefing(id),3000)}
 }
 $("#buildBtn").onclick=async()=>{try{const j=await api("POST","/api/briefing/build",{});showBriefing(j.id)}catch(e){toast(e.message)}};
 $("#cancelBriefingBtn").onclick=async()=>{if(!currentBriefing||!confirm("Cancel this briefing?"))return;try{await api("POST","/api/runs/"+currentBriefing.id+"/cancel",{});clearTimeout(bPoll);toast("Briefing cancelled");showBriefing(currentBriefing.id)}catch(e){toast(e.message)}};
@@ -669,6 +571,7 @@ let chatRunId = null;
 let chatGeneration = 0;
 let chatRunSource = "run";
 let chatProgressBubble = null;
+let chatCanStop = false;
 function chatMessage(role,text){
   const message=el("div",{class:"chatMessage "+role,textContent:text});
   message.dataset.role=role;message.dataset.content=text;
@@ -679,7 +582,7 @@ function chatMessage(role,text){
 function makeProgressBubble(runId,source){
   const message=el("div",{class:"chatMessage ai"});
   message.dataset.role="assistant";message.dataset.liveRun=String(runId);
-  const status=el("span",{class:"progress-status",textContent:"Waiting for work status…"});
+  const status=el("span",{class:"progress-status",textContent:"Queued"});
   const output=el("pre",{class:"progress-output out hide"});
   const open=el("button",{class:"btn alt progress-open",textContent:"Open in Ask",on:{click:()=>source==="queue"?openQueuedJob(runId):openRunFromHistory(runId)}});
   message.append(status,output,open);$("#chatLog").append(message);
@@ -709,34 +612,38 @@ async function pollChat(){
         output:typeof result==="string"?result:JSON.stringify(result||"")};
     }else r=await api("GET","/api/runs/"+runId);
     if(chatRunId!==runId)return;
+    const rawOutput=r.raw_output||r.output||"";
     if(["done","ready","sent"].includes(r.status)){
-      updateProgressBubble(chatProgressBubble,"Complete",r.output||r.detail||"(empty)");
+      updateProgressBubble(chatProgressBubble,r.detail||r.status,rawOutput||r.detail||"(empty)");
       if(r.output)chatProgressBubble.dataset.content=r.output;
-      $("#chatStatus").textContent="Complete";
+      $("#chatStatus").textContent=r.detail||r.status;
       $("#chatSend").disabled=false;
-      $("#chatClear").disabled=false;
+      $("#chatStop").disabled=true;
       chatRunId=null;
+      chatCanStop=false;
       return;
     }
     if(["error","failed","cancelled"].includes(r.status)){
-      $("#chatStatus").textContent="Failed: "+r.detail;
-      updateProgressBubble(chatProgressBubble,"Failed",r.detail||"The task did not complete.");
+      $("#chatStatus").textContent=r.detail||r.status;
+      updateProgressBubble(chatProgressBubble,r.status,r.detail||rawOutput||r.status);
       $("#chatSend").disabled=false;
-      $("#chatClear").disabled=false;
+      $("#chatStop").disabled=true;
       chatRunId=null;
+      chatCanStop=false;
       return;
     }
-    const status=r.status==="running"?(r.progress?"Generating response on the PC…":"Working on the PC…"):"Waiting for the PC…";
-    updateProgressBubble(chatProgressBubble,status,r.progress||r.output);
+    const status=r.detail||r.progress||r.status;
+    updateProgressBubble(chatProgressBubble,status,rawOutput||r.progress);
     $("#chatStatus").textContent=status;
-    chatPoll=setTimeout(pollChat,2500);
+    chatPoll=setTimeout(pollChat,600);
   }catch(e){
     if(chatRunId!==runId)return;
-    $("#chatStatus").textContent="Failed: "+e.message;
-    updateProgressBubble(chatProgressBubble,"Could not refresh progress",e.message);
+    $("#chatStatus").textContent=e.message;
+    updateProgressBubble(chatProgressBubble,"Status request failed",e.message);
     $("#chatSend").disabled=false;
-    $("#chatClear").disabled=false;
+    $("#chatStop").disabled=true;
     chatRunId=null;
+    chatCanStop=false;
   }
 }
 $("#chatSend").onclick=async()=>{
@@ -768,7 +675,7 @@ $("#chatSend").onclick=async()=>{
         immich_jobs:immichJobs,nextcloud_path:$("#sNcPath").value
       });
       if(generation!==chatGeneration)return;
-      S=await api("GET","/api/state");fillSched();renderStatus(S);
+      S=await api("GET","/api/state");fillSched();renderStatus(S);await loadQueue();
       chatMessage("user",message);
       chatMessage("ai",`Scheduled “${schedule.schedule.name}” for ${schedule.schedule.days.map(d=>DAYS[d]).join(", ")} at ${schedule.schedule.time}.`);
       $("#chatMessage").value="";clearComposerAttachments();$("#chatStatus").textContent="Scheduled";
@@ -797,8 +704,9 @@ $("#chatSend").onclick=async()=>{
     $("#chatMessage").value="";clearComposerAttachments();
     chatRunId=j.id;
     chatProgressBubble=makeProgressBubble(j.id,chatRunSource);
-    $("#chatClear").disabled=true;
-    $("#chatStatus").textContent=chatRunSource==="queue"?"Added to the PC queue…":"Waiting for work…";
+    chatCanStop=chatRunSource==="run";
+    $("#chatStop").disabled=!chatCanStop;
+    $("#chatStatus").textContent=chatRunSource==="queue"?"Queued on PC":chatCanStop?"Queued in hub":"Queued";
     $("#attachMenu").open=false;
     pollChat();
   }catch(e){if(generation===chatGeneration){$("#chatSend").disabled=false;toast(e.message)}}
@@ -819,6 +727,7 @@ function buildTaskForm(note,urls,files,services,destinations,nativeApps,immichJo
 function clearComposerAttachments(){
   $("#workUrls").value="";$("#workFiles").value="";$("#emailIt").checked=false;
   $("#queueUrgent").checked=false;
+  $("#advancedServiceOptions").open=false;
   document.querySelectorAll('input[name="services"],input[name="destinations"],input[name="sNativeApps"],input[name="sImmichJobs"]').forEach(i=>i.checked=false);
 }
 function updateComposerMode(){
@@ -839,14 +748,26 @@ function clearChat(){
   chatGeneration++;
   clearTimeout(chatPoll);
   chatRunId=null;
+  chatCanStop=false;
   chatProgressBubble=null;
   $("#chatLog").textContent="";
   $("#chatStatus").textContent="";
   $("#chatMessage").value="";
   $("#chatSend").disabled=false;
-  $("#chatClear").disabled=false;
+  $("#chatStop").disabled=true;
 }
-$("#chatClear").onclick=clearChat;
+$("#chatStop").onclick=async()=>{
+  if(!chatRunId||!chatCanStop)return;
+  const runId=chatRunId;
+  $("#chatStop").disabled=true;
+  $("#chatStatus").textContent="Stopping response…";
+  try{
+    await api("POST","/api/runs/"+runId+"/cancel",{});
+    if(chatRunId===runId)pollChat();
+  }catch(error){
+    if(chatRunId===runId){$("#chatStop").disabled=false;$("#chatStatus").textContent=error.message}
+  }
+};
 function clearAsk(){
   clearComposerAttachments();
   $("#workMode").value="chat";$("#preset").value="ask";
@@ -877,33 +798,48 @@ async function removeSchedule(id){
   try{await api("DELETE","/api/schedules/"+id);S=await api("GET","/api/state");fillSched();loadQueue();renderStatus(S)}
   catch(error){toast(error.message)}
 }
+function makeScheduleRow(schedule){
+  const preset=S.presets.find(item=>item.id===schedule.preset_id);
+  const details=[
+    (preset?.name||"Instruction preset"),
+    `${schedule.days.map(day=>DAYS[day]).join(", ")} at ${schedule.time}`,
+    (schedule.services||[]).length?"Sources: "+schedule.services.join(", "):"",
+    schedule.queue?"Runs on the PC queue":"Runs on the hub",
+    schedule.enabled===false?"Paused":"Active"
+  ].filter(Boolean).join(" · ");
+  const actions=el("div",{class:"fixed"},el("span",{class:"pill",textContent:"Recurring"}),
+    schedule.queue?el("button",{class:"btn alt",textContent:"Run now",on:{click:async()=>{
+      try{const j=await api("POST","/api/jobs/schedule/"+schedule.id,{});toast("Added to the PC queue");await loadQueue();openQueuedJob(j.id)}
+      catch(error){toast(error.message)}
+    }}}):"",
+    el("button",{class:"btn del",textContent:"Remove",on:{click:()=>removeSchedule(schedule.id)}}));
+  return el("div",{class:"run-row"},el("div",{},el("strong",{textContent:schedule.name}),
+    el("span",{class:"mute",textContent:details})),actions);
+}
 function renderTaskList(jobs=[]){
-  const list=$("#taskList");list.textContent="";
+  const list=$("#taskList"),nightList=$("#nightSchedules");
+  list.textContent="";nightList.textContent="";
   const schedules=(S?.schedules||[]);
-  if(!schedules.length&&!jobs.length){list.append(el("p",{class:"mute",textContent:"No scheduled tasks or PC jobs yet. Start from the Ask composer."}));return}
-  schedules.forEach(schedule=>{
-    const preset=S.presets.find(item=>item.id===schedule.preset_id);
-    const details=[
-      (preset?.name||"Instruction preset"),
-      `${schedule.days.map(day=>DAYS[day]).join(", ")} at ${schedule.time}`,
-      (schedule.services||[]).length?"Sources: "+schedule.services.join(", "):"",
-      schedule.queue?"Runs on the PC queue":"Runs on the hub",
-      schedule.enabled===false?"Paused":"Active"
-    ].filter(Boolean).join(" · ");
-    const actions=el("div",{class:"fixed"},el("span",{class:"pill",textContent:"Recurring"}),
-      schedule.queue?el("button",{class:"btn alt",textContent:"Run now",on:{click:async()=>{
-        try{const j=await api("POST","/api/jobs/schedule/"+schedule.id,{});toast("Added to the PC queue");await loadQueue();openQueuedJob(j.id)}
-        catch(error){toast(error.message)}
-      }}}):"",
-      el("button",{class:"btn del",textContent:"Remove",on:{click:()=>removeSchedule(schedule.id)}}));
-    list.append(el("div",{class:"run-row"},el("div",{},el("strong",{textContent:schedule.name}),
-      el("span",{class:"mute",textContent:details})),actions));
-  });
+  const window=S?.night_window||{start:"00:00",end:"06:00"};
+  const start=Number(window.start.slice(0,2))*60+Number(window.start.slice(3));
+  const end=Number(window.end.slice(0,2))*60+Number(window.end.slice(3));
+  const inNightWindow=time=>{
+    const minute=Number(time.slice(0,2))*60+Number(time.slice(3));
+    return start<end?minute>=start&&minute<end:minute>=start||minute<end;
+  };
+  const nightly=schedules.filter(schedule=>inNightWindow(schedule.time));
+  const daytime=schedules.filter(schedule=>!inNightWindow(schedule.time));
+  if(nightly.length)nightly.forEach(schedule=>nightList.append(makeScheduleRow(schedule)));
+  else nightList.append(el("p",{class:"mute",textContent:"No recurring schedules fall within this window."}));
+  if(!daytime.length&&!jobs.length){
+    list.append(el("p",{class:"mute",textContent:"No other scheduled tasks or PC jobs."}));
+  }
+  daytime.forEach(schedule=>list.append(makeScheduleRow(schedule)));
   jobs.forEach(job=>{
     let output="";
     try{const parsed=job.result?JSON.parse(job.result):null;output=typeof parsed==="string"?parsed:JSON.stringify(parsed||"")}
     catch{output=job.result||""}
-    const detail=job.error||job.progress||output||(job.status==="running"?"PC is processing this task":job.urgent?"Wake requested":"Waiting for the PC");
+    const detail=job.error||job.progress||output||job.status||(job.urgent?"Wake requested":"");
     const actions=el("div",{class:"fixed"},
       el("span",{class:"pill "+(job.status==="failed"?"bad":job.status==="done"?"ok":""),textContent:"PC · "+job.status}),
       el("button",{class:"btn alt",textContent:"Open",on:{click:()=>openQueuedJob(job.id)}}));
@@ -921,8 +857,8 @@ async function loadQueue(fillForm){
   try{d=await api("GET","/api/jobs");if(generation!==accountGeneration)return}
   catch(e){if(generation===accountGeneration)$("#qState").textContent="Could not load the queue: "+e.message;return}
   $("#qState").textContent=!d.enabled?"PC queue is disabled. Add QUEUE_TOKEN to .env and restart the hub."
-    :d.worker_seen?"Worker checked in "+new Date(d.worker_seen*1000).toLocaleString():"Waiting for the PC worker to check in.";
-  if(fillForm){$("#qNight").checked=d.night.enabled;$("#qDays").value=d.night.days;$("#qMax").value=d.night.max;$("#ldUrl").value=d.linkding.url;$("#ldNight").checked=d.linkding.enabled;$("#ldToken").value="";$("#ldToken").placeholder=d.linkding.configured?"Saved; blank keeps it":""}
+    :d.worker_seen?"Worker checked in "+new Date(d.worker_seen*1000).toLocaleString():"No worker heartbeat received yet.";
+  if(fillForm){$("#qNight").checked=d.night.enabled;$("#qDays").value=d.night.days;$("#qMax").value=d.night.max;$("#ldUrl").value=d.linkding.url;$("#ldNight").checked=d.linkding.enabled;$("#ldToken").value="";$("#ldToken").placeholder=d.linkding.configured?"Saved; blank keeps it":"";$("#nightWindowStart").value=S.night_window.start;$("#nightWindowEnd").value=S.night_window.end}
   renderTaskList(d.jobs);
 }
 const nightForm=()=>api("PUT","/api/jobs/night",{enabled:$("#qNight").checked,days:$("#qDays").value,max:$("#qMax").value});
@@ -932,6 +868,16 @@ const linkdingForm=()=>api("PUT","/api/jobs/linkding",{url:$("#ldUrl").value,tok
 $("#ldSave").onclick=async()=>{try{await linkdingForm();toast("Saved");loadQueue(true)}catch(e){toast(e.message)}};
 $("#ldScan").onclick=async()=>{try{await linkdingForm();const j=await api("POST","/api/jobs/linkding/scan",{});toast(j.added+" bookmarks added");loadQueue(true)}catch(e){toast(e.message)}};
 $("#qRunNow").onclick=async()=>{try{await api("POST","/api/jobs/run-now",{});loadQueue()}catch(e){toast(e.message)}};
+$("#saveNightWindow").onclick=async()=>{
+  try{
+    const result=await api("PUT","/api/night-window",{
+      start:$("#nightWindowStart").value,end:$("#nightWindowEnd").value
+    });
+    S.night_window=result.night_window;
+    await loadQueue();
+    toast("Nightly window saved");
+  }catch(error){toast(error.message)}
+};
 setInterval(()=>{if(!$("#app").classList.contains("hide")&&!$("#t-automations").classList.contains("hide"))loadQueue()},5000);
 
 // ----- history + system -----
@@ -964,12 +910,20 @@ async function openRunInAsk(id,knownRun=null){
     const run=knownRun||await api("GET","/api/runs/"+id);
     if(generation!==accountGeneration)return;
     openTab("work");
+    if(chatRunId===String(run.id)&&chatProgressBubble){
+      chatProgressBubble.scrollIntoView({block:"nearest"});
+      return;
+    }
     clearTimeout(chatPoll);chatRunId=null;
     chatMessage("user",run.title||"Opened AI run");
     chatRunSource="run";chatRunId=String(run.id);
     chatProgressBubble=makeProgressBubble(run.id,"run");
+    updateProgressBubble(chatProgressBubble,run.detail||run.status,
+      run.raw_output||run.output||run.detail||"");
+    chatCanStop=["chat","task"].includes(run.kind)&&["queued","running"].includes(run.status);
     $("#chatStatus").textContent=run.detail||run.status;
-    $("#chatSend").disabled=true;$("#chatClear").disabled=true;
+    $("#chatSend").disabled=chatCanStop;
+    $("#chatStop").disabled=!chatCanStop;
     pollChat();
   }catch(error){if(generation===accountGeneration)toast("Could not open run: "+error.message)}
 }
@@ -985,32 +939,44 @@ async function openQueuedJob(id){
     chatMessage("user",job.title||"Queued PC task");
     chatRunSource="queue";chatRunId=String(job.id);
     chatProgressBubble=makeProgressBubble(job.id,"queue");
-    $("#chatStatus").textContent=job.progress?"Generating response on the PC…":job.status==="running"?"PC is working…":"Waiting for the PC…";
-    $("#chatSend").disabled=true;$("#chatClear").disabled=true;
+    updateProgressBubble(chatProgressBubble,job.progress||job.status,job.result||job.error||"");
+    $("#chatStatus").textContent=job.progress||job.status;
+    $("#chatSend").disabled=["queued","running"].includes(job.status);
+    $("#chatStop").disabled=true;
+    chatCanStop=false;
     pollChat();
   }catch(error){if(generation===accountGeneration)toast("Could not open queued work: "+error.message)}
 }
 async function loadSys(){
-  const generation=accountGeneration;
+  await refreshStatus();
+}
+function renderSysInfo(){
   const box=$("#sysInfo");box.textContent="";
-  try{S=await api("GET","/api/state")}
-  catch(e){if(generation===accountGeneration)box.append(el("p",{class:"bad",textContent:"Could not load system status: "+e.message}));return}
-  if(generation!==accountGeneration)return;
   const s=S.status;
   const line=(k,v,good)=>box.append(el("div",{class:"card"},el("b",{textContent:k+": "}),el("span",{class:good===undefined?"":(good?"ok":"bad"),textContent:v})));
-  line("PC",!s.health_checked?"checking":s.pc_on?"on":"off or unreachable",s.health_checked?s.pc_on:undefined);
-  line("Ollama",!s.health_checked?"checking":s.pc_up?"reachable":(s.pc_on?"PC is on, but Ollama is unreachable":"unavailable"),s.health_checked?s.pc_up:undefined);
-  line("Email",s.email_ready?"configured":"not configured (see .env)",s.email_ready);
-  line("Recipients",s.recipients.join(", ")||"none set",s.recipients.length>0);line("FreshRSS",s.freshrss_ready?"configured":"not configured (see .env)",s.freshrss_ready);
+  line("PC host",!s.health_checked?"Health check pending":s.pc_on?"Reachable":"Not reachable",s.health_checked?s.pc_on:undefined);
+  line("Ollama API",!s.health_checked?"Health check pending":s.pc_up?"Reachable":s.pc_on?"Not reachable":"PC host is unavailable",s.health_checked?s.pc_up:undefined);
+  line("Hub worker",S.job_queue?.worker_online?"Online":"No worker heartbeat",!!S.job_queue?.worker_online);
+  line("Worker last seen",S.job_queue?.worker_seen?new Date(S.job_queue.worker_seen*1000).toLocaleString():"No heartbeat recorded",!!S.job_queue?.worker_seen);
+  line("Hub queue",`${s.queued} pending`,s.queued===0);
+  line("Email",s.email_ready?"Configured":"Not configured",s.email_ready);
+  line("Recipients",s.recipients.join(", ")||"None set",s.recipients.length>0);
+  line("FreshRSS",s.freshrss_ready?"Configured":"Not configured",s.freshrss_ready);
   for(const name of ["homeassistant","nextcloud","immich","trilium"])
     line(name==="homeassistant"?"Home Assistant":name==="nextcloud"?"Nextcloud":name==="trilium"?"Trilium":"Immich",
-      (S.services||{})[name]?.configured?"credentials saved":"not configured",
+      (S.services||{})[name]?.configured?"Credentials saved":"Not configured",
       !!(S.services||{})[name]?.configured);
-  line("Models",s.text_model+" (text), "+s.vision_model+" (vision)");line("PC address",s.pc_ip);
-  const sessionText=!s.health_checked?"checking":!s.session_check_ok?"could not verify; assuming no active session":s.session_state==="active"?"desktop in use: automatic shutdown blocked":s.session_state==="locked"?"locked desktop detected: automatic shutdown allowed":s.session_state==="idle"?"desktop session idle: automatic shutdown allowed":s.session_state==="greeter"?"SDDM greeter detected: automatic shutdown allowed":"no desktop session detected";
+  line("Models",s.text_model+" (text), "+s.vision_model+" (vision)");
+  line("PC address",s.pc_ip||"Not configured");
+  const sessionText=!s.health_checked?"Health check pending":!s.session_check_ok?"Could not verify session":s.session_state==="active"?"Desktop session active":s.session_state==="locked"?"Desktop locked":s.session_state==="idle"?"Desktop idle":s.session_state==="greeter"?"Login screen":"No desktop session detected";
   line("Desktop safety",sessionText,s.health_checked?!s.active_sessions:undefined);
-  line("Automatic power-off",s.auto_poweroff_disabled?"disabled for this session":"enabled",!s.auto_poweroff_disabled);
-  line("AI scheduler",s.paused?"paused":"running",!s.paused);
+  line("Automatic power-off",s.auto_poweroff_disabled?"Disabled for this session":"Enabled",!s.auto_poweroff_disabled);
+  line("AI scheduler",s.paused?"Paused":"Running",!s.paused);
+  const errors=S.recent_errors||[];
+  $("#sysErrors").textContent=errors.length?errors.map(error=>
+    `${error.title}: ${error.detail||"No error detail"}`
+  ).join("\n"):"None";
+  $("#clearErrors").disabled=errors.length===0;
 }
 $("#wakeBtn").onclick=async()=>{try{const s=await api("POST","/api/pc/wake",{});toast(s.ollama_up?"PC and Ollama are already ready":s.pc_on?"PC is already on, but Ollama is unreachable":"Magic packet sent")}catch(e){toast(e.message)}};
 $("#offBtn").onclick=async()=>{if(confirm("Power the PC off now?")){try{await api("POST","/api/pc/off",{});toast("Power-off sent")}catch(e){toast(e.message)}}};
@@ -1029,23 +995,17 @@ function renderStatus(s){
   $("#autoPowerOffDisabled").checked=!!st.auto_poweroff_disabled;
   const pcLabel=!st.health_checked?"checking":st.pc_up?"on":st.pc_on?"on · Ollama offline":"off";
   $("#pcState").textContent="PC: "+pcLabel;$("#pcState").className="pill "+(st.pc_up?"ok":"");
-  const activity=st.paused?"Paused":(st.worker_busy||st.busy?"Working":st.queued?"Queued":"Idle");
-  $("#activityState").textContent=activity;$("#activityState").className="pill "+(activity==="Working"?"ok":"");
+  const activity=st.paused?"Paused":(st.worker_busy||st.busy?"Active":st.queued?"Queued":"Idle");
+  $("#activityState").textContent=activity;$("#activityState").className="pill";
   $("#pauseBtn").textContent=st.paused?"Resume AI":"Pause AI";
-  const serviceLabels={homeassistant:"Home Assistant",nextcloud:"Nextcloud",immich:"Immich",trilium:"Trilium"};
-  const connected=Object.entries(s.services||{}).filter(([,service])=>service.configured).map(([name])=>serviceLabels[name]);
-  $("#widgetConnections").textContent=connected.length?connected.join(" · "):"No sources connected yet";
-  renderDashboardStats(s);
-  const recentErrors=s.recent_errors||[];
-  $("#widgetErrors").textContent=recentErrors.length?recentErrors.map(r=>r.title+": "+(r.detail||"Unknown error")).join("\n"):"None";
-  $("#clearErrors").disabled=recentErrors.length===0;
+  renderSysInfo();
 }
 async function refreshStatus(){
   if($("#app").classList.contains("hide"))return;
   const generation=accountGeneration;
   try{
     const s=await api("GET","/api/state");if(generation!==accountGeneration)return;S=s;renderStatus(s);
-  }catch(e){if(generation===accountGeneration)$("#widgetWorker").textContent="Status refresh failed: "+e.message}
+  }catch(e){if(generation===accountGeneration)$("#sysErrors").textContent="Status refresh failed: "+e.message}
 }
 $("#clearErrors").onclick=async()=>{
   try{
@@ -1055,8 +1015,7 @@ $("#clearErrors").onclick=async()=>{
   }catch(e){toast(e.message)}
 };
 refreshStatus();
-setInterval(refreshStatus,15000);
-setInterval(()=>{$("#dashboardUptime").textContent=formatUptime(S?.hub_started_at)},60000);
+setInterval(refreshStatus,5000);
 
 $("#loginBtn").onclick=async()=>{try{await api("POST","/api/login",{username:$("#accountName").value,password:$("#pw").value});$("#loginErr").textContent="";start()}catch(e){$("#loginErr").textContent=e.message}};
 $("#pw").addEventListener("keydown",e=>{if(e.key==="Enter")$("#loginBtn").click()});

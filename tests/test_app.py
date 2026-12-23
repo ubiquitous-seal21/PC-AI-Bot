@@ -36,6 +36,40 @@ class AppRouteTests(unittest.TestCase):
         self.assertEqual(invalid.status_code, 400)
         self.assertEqual(invalid.json["error"], "Expected a JSON object.")
 
+    def test_chat_cancel_route_stops_only_an_active_chat(self):
+        run_id = self.hub.E.new_run("chat", "Chat", account_id=self.account_id)
+        response = self.client.post(f"/api/chat/{run_id}/cancel", headers={"X-Hub": "1"},
+                                   json={})
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(self.hub.E.get_run(run_id, self.account_id)["status"], "cancelled")
+
+    def test_run_cancel_route_stops_an_active_task(self):
+        run_id = self.hub.E.new_run("task", "Task", account_id=self.account_id)
+        response = self.client.post(f"/api/runs/{run_id}/cancel", headers={"X-Hub": "1"},
+                                   json={})
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(self.hub.E.get_run(run_id, self.account_id)["status"], "cancelled")
+
+    def test_nightly_window_is_account_scoped_and_validated(self):
+        state = self.client.get("/api/state")
+        self.assertEqual(state.json["night_window"], {"start": "00:00", "end": "06:00"})
+
+        saved = self.client.put("/api/night-window", headers={"X-Hub": "1"},
+                                json={"start": "22:00", "end": "05:30"})
+        self.assertEqual(saved.status_code, 200, saved.json)
+        self.assertEqual(saved.json["night_window"], {"start": "22:00", "end": "05:30"})
+        self.assertEqual(self.client.get("/api/state").json["night_window"],
+                         {"start": "22:00", "end": "05:30"})
+        other = self.hub.E.create_account("Other window", "other-window-password")
+        self.assertEqual(self.hub.E.get_night_window(other["id"]),
+                         {"start": "00:00", "end": "06:00"})
+
+        invalid = self.client.put("/api/night-window", headers={"X-Hub": "1"},
+                                  json={"start": "05:00", "end": "05:00"})
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(self.hub.E.get_night_window(self.account_id),
+                         {"start": "22:00", "end": "05:30"})
+
     def test_pause_route_requires_a_boolean(self):
         self.hub.E.set_paused(False)
         response = self.client.put("/api/pc/pause", headers={"X-Hub": "1"},
