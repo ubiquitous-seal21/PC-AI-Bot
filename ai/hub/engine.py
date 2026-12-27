@@ -22,15 +22,18 @@ import smtplib
 import socket
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import uuid
 import xml.etree.ElementTree as ET
 from email.message import EmailMessage
+from functools import partial
 from urllib.parse import quote, unquote, urljoin, urlparse
 
 import requests
+from urllib3.connection import HTTPConnection, HTTPSConnection
 
 
 def env(key, default=""):
@@ -767,51 +770,22 @@ def magic_packet():
 
 
 def send_magic():
-    pkt = magic_packet()
-    addresses = []
-    for addr in (LAN_BROADCAST, "255.255.255.255"):
-        addr = str(addr).strip()
-        if addr and addr not in addresses:
-            addresses.append(addr)
-    if not addresses:
-        raise ValueError("LAN_BROADCAST is empty")
-
-    if os.path.exists("/var/run/docker.sock"):
-        try:
-            image_result = run(["docker", "inspect", "ai-hub", "--format", "{{.Image}}"], 10)
-            if image_result.returncode != 0:
-                raise RuntimeError(image_result.stderr.strip() or "could not inspect ai-hub image")
-            image = image_result.stdout.strip()
-            mac = re.sub(r"[^0-9a-fA-F]", "", PC_MAC)
-            code = (
-                "import socket,sys;"
-                "mac=bytes.fromhex(sys.argv[1]);"
-                "packet=b'\\xff'*6+mac*16;"
-                "addresses=[x for x in sys.argv[2:] if x];"
-                "sock=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);"
-                "sock.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1);"
-                "[sock.sendto(packet,(addr,9)) for addr in addresses];"
-                "sock.close()"
-            )
-            helper = run([
-                "docker", "run", "--rm", "--network", "host",
-                "--entrypoint", "python", image, "-c", code, mac, *addresses
-            ], 20)
-            if helper.returncode != 0:
-                raise RuntimeError(helper.stderr.strip() or "host-network helper returned a failure")
-            return
-        except Exception as e:
-            raise RuntimeError(f"Could not send Wake-on-LAN from the host network: {e}") from e
-
+    magic_packet()
+    token = env("HUB_WAKE_HELPER_TOKEN")
+    if not re.fullmatch(r"[0-9a-fA-F]{64,}", token):
+        raise RuntimeError("Set HUB_WAKE_HELPER_TOKEN to a random hex secret of at least 32 bytes.")
+    session = requests.Session()
+    session.trust_env = False
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        for addr in addresses:
-            s.sendto(pkt, (addr, 9))
-        s.close()
-        return
-    except OSError as e:
-        raise RuntimeError(f"Could not send Wake-on-LAN magic packet: {e}")
+        response = session.post(
+            env("WOL_HELPER_URL", "http://host.docker.internal:19877/wake"),
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=5)
+        response.raise_for_status()
+    except requests.RequestException as e:
+        raise RuntimeError(f"Could not send Wake-on-LAN through the restricted helper: {e}") from e
+    finally:
+        session.close()
 
 
 def ensure_pc(timeout=300, require_ollama=True, cancel_event=None):
@@ -1145,8 +1119,8 @@ def chat(prompt, model, images=None, schema=None, num_ctx=8192, messages=None,
 URL_RE = re.compile(r"https?://[^\s<>\"')]+")
 
 
-def validate_public_url(url):
-    """Require HTTP(S) and reject DNS names that resolve into private networks."""
+def _public_url_addresses(url):
+    """Resolve an HTTP(S) URL once and reject any non-public answer."""
     parsed = urlparse(str(url).strip())
     if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
         raise RuntimeError("Only public HTTP and HTTPS links are allowed.")
@@ -1156,39 +1130,113 @@ def validate_public_url(url):
     if hostname == "localhost" or hostname.endswith(".localhost"):
         raise RuntimeError("Local and loopback links are not allowed.")
     try:
-        addresses = {item[4][0] for item in socket.getaddrinfo(hostname, parsed.port or (443 if parsed.scheme.lower() == "https" else 80),
-                                                            type=socket.SOCK_STREAM)}
-    except socket.gaierror as e:
+        port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+        addresses = list(dict.fromkeys(
+            item[4][0].split("%", 1)[0]
+            for item in socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)))
+    except (socket.gaierror, ValueError) as e:
         raise RuntimeError(f"Could not resolve link host: {hostname}") from e
     if not addresses:
         raise RuntimeError("Could not resolve link host.")
     for address in addresses:
-        ip = ipaddress.ip_address(address.split("%", 1)[0])
+        ip = ipaddress.ip_address(address)
         if not ip.is_global:
             raise RuntimeError("Links to private, loopback, link-local, or reserved networks are not allowed.")
+    return parsed, addresses
+
+
+def validate_public_url(url):
+    """Require HTTP(S) and reject DNS names that resolve into private networks."""
+    parsed, _ = _public_url_addresses(url)
     return str(parsed.geturl())
 
 
+class _PinnedConnectionMixin:
+    def __init__(self, *args, pinned_ips, **kwargs):
+        self._pinned_ips = pinned_ips
+        super().__init__(*args, **kwargs)
+
+    def _new_conn(self):
+        last_error = None
+        for address in self._pinned_ips:
+            try:
+                return socket.create_connection(
+                    (address, self.port),
+                    self.timeout,
+                    source_address=self.source_address)
+            except OSError as error:
+                last_error = error
+        raise last_error
+
+
+class _PinnedHTTPConnection(_PinnedConnectionMixin, HTTPConnection):
+    pass
+
+
+class _PinnedHTTPSConnection(_PinnedConnectionMixin, HTTPSConnection):
+    pass
+
+
+class _PinnedHTTPAdapter(requests.adapters.HTTPAdapter):
+    def __init__(self, pinned_ips):
+        self.pinned_ips = tuple(pinned_ips)
+        super().__init__()
+
+    def _pin_pool(self, pool, url):
+        connection_class = _PinnedHTTPSConnection if urlparse(url).scheme == "https" else _PinnedHTTPConnection
+        pool.ConnectionCls = partial(connection_class, pinned_ips=self.pinned_ips)
+        return pool
+
+    def get_connection_with_tls_context(self, request, verify, proxies=None, cert=None):
+        if proxies:
+            raise RuntimeError("Proxies are not allowed for public-link fetching.")
+        pool = super().get_connection_with_tls_context(request, verify, proxies=None, cert=cert)
+        return self._pin_pool(pool, request.url)
+
+    def get_connection(self, url, proxies=None):
+        if proxies:
+            raise RuntimeError("Proxies are not allowed for public-link fetching.")
+        return self._pin_pool(self.poolmanager.connection_from_url(url), url)
+
+
 def public_http_get(url, timeout=30):
-    current = validate_public_url(url)
+    current = str(urlparse(str(url).strip()).geturl())
     for _ in range(5):
-        r = requests.get(current, timeout=timeout, allow_redirects=False,
-                         headers={"User-Agent": "Mozilla/5.0"})
+        parsed, addresses = _public_url_addresses(current)
+        session = requests.Session()
+        session.trust_env = False
+        session.mount(parsed.scheme.lower() + "://", _PinnedHTTPAdapter(addresses))
+        try:
+            r = session.get(current, timeout=timeout, allow_redirects=False,
+                            headers={"User-Agent": "Mozilla/5.0"})
+        except Exception:
+            session.close()
+            raise
         if r.status_code in (301, 302, 303, 307, 308):
             location = r.headers.get("Location")
+            r.close()
+            session.close()
             if not location:
-                r.raise_for_status()
-            current = validate_public_url(urljoin(current, location))
+                raise RuntimeError("The link redirected without a destination.")
+            current = urljoin(current, location)
             continue
-        r.raise_for_status()
+        try:
+            r.raise_for_status()
+        finally:
+            session.close()
         return r
     raise RuntimeError("The link redirected too many times.")
+
+
+def run_public_ytdlp(args, timeout):
+    return run([sys.executable, os.path.join(os.path.dirname(__file__), "safe_ytdlp.py"),
+                "--ignore-config", "--proxy", "", *args], timeout)
 
 
 def video_info(url):
     url = validate_public_url(url)
     try:
-        p = run(["yt-dlp", "--skip-download", "--no-playlist", "--dump-single-json", url], 90)
+        p = run_public_ytdlp(["--skip-download", "--no-playlist", "--dump-single-json", url], 90)
     except Exception:
         return None
     if p.returncode != 0 or not p.stdout.strip():
@@ -1201,9 +1249,9 @@ def video_info(url):
 
 def get_captions(url, d):
     url = validate_public_url(url)
-    run(["yt-dlp", "--skip-download", "--no-playlist", "--write-subs", "--write-auto-subs",
-         "--sub-langs", f"{SUB_LANG}.*,{SUB_LANG}", "--convert-subs", "srt",
-         "-o", f"{d}/sub", url], 180)
+    run_public_ytdlp(["--skip-download", "--no-playlist", "--write-subs", "--write-auto-subs",
+                      "--sub-langs", f"{SUB_LANG}.*,{SUB_LANG}", "--convert-subs", "srt",
+                      "-o", f"{d}/sub", url], 180)
     files = sorted(glob.glob(f"{d}/sub*.srt"))
     return srt_to_text(open(files[0], encoding="utf-8", errors="ignore").read()) if files else ""
 
@@ -1214,8 +1262,8 @@ _whisper = None
 def transcribe(url, d):
     global _whisper
     url = validate_public_url(url)
-    run(["yt-dlp", "--no-playlist", "-f", "ba/b", "-x", "--audio-format", "mp3",
-         "-o", f"{d}/audio.%(ext)s", url], 900)
+    run_public_ytdlp(["--no-playlist", "-f", "ba/b", "-x", "--audio-format", "mp3",
+                      "-o", f"{d}/audio.%(ext)s", url], 900)
     audio = glob.glob(f"{d}/audio.*")
     if not audio:
         return ""
@@ -1229,7 +1277,8 @@ def transcribe(url, d):
 
 def get_frames(url, d, duration):
     url = validate_public_url(url)
-    run(["yt-dlp", "--no-playlist", "-f", "wv*[height>=360]/wv*/w", "-o", f"{d}/video.%(ext)s", url], 900)
+    run_public_ytdlp(["--no-playlist", "-f", "wv*[height>=360]/wv*/w",
+                      "-o", f"{d}/video.%(ext)s", url], 900)
     vids = [f for f in glob.glob(f"{d}/video.*") if not f.endswith(".part")]
     if not vids:
         return []

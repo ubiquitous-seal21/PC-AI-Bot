@@ -1,5 +1,6 @@
 import importlib
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -22,6 +23,16 @@ class AppRouteTests(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 200, response.json)
         self.account_id = response.json["account"]["id"]
+
+    def test_index_uses_a_nonce_csp_and_security_headers(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        policy = response.headers["Content-Security-Policy"]
+        nonce = re.search(r"script-src 'nonce-([^']+)'", policy).group(1)
+        self.assertIn(f'<script nonce="{nonce}">', response.get_data(as_text=True))
+        self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(response.headers["X-Frame-Options"], "DENY")
+        self.assertEqual(response.headers["Referrer-Policy"], "same-origin")
 
     def test_chat_route_forwards_history_and_rejects_bad_payloads(self):
         history = [{"role": "user", "content": "Earlier question"},

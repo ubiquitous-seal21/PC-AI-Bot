@@ -368,7 +368,11 @@ Enter real values. Example:
 TZ=America/New_York
 HUB_PASSWORD=use-a-long-random-password
 HUB_ACCOUNT_NAME=admin
-HUB_COOKIE_SECURE=false
+HUB_COOKIE_SECURE=true
+HUB_BIND_ADDRESS=127.0.0.1
+HUB_WAKE_HELPER_TOKEN=replace-with-openssl-rand-hex-32
+WOL_HELPER_BIND_ADDRESS=172.17.0.1
+WOL_HELPER_PORT=19877
 PORT=8088
 MAX_UPLOAD_MB=40
 
@@ -406,7 +410,13 @@ Rules:
 - Use no quotes around values.
 - Use a password of at least 8 characters.
 - Set `IDLE_OFF_MIN=0` while testing to disable automatic shutdown.
-- Set `HUB_COOKIE_SECURE=true` only behind TLS. Keep it false for plain LAN HTTP.
+- Keep `HUB_COOKIE_SECURE=true` when using HTTPS. Set it to `false` only when
+  accessing the hub through a trusted encrypted VPN or an isolated trusted LAN.
+- Keep `HUB_BIND_ADDRESS=127.0.0.1` unless a VPN or reverse proxy requires a
+  different interface address. Do not bind the hub to a public interface.
+- Replace `HUB_WAKE_HELPER_TOKEN` with the output of `openssl rand -hex 32`.
+  Keep `WOL_HELPER_BIND_ADDRESS` set to the Docker bridge gateway shown by
+  `ip -4 addr show docker0` (usually `172.17.0.1`).
 - Set `OLLAMA_URL` explicitly if Ollama is not at `http://PC_IP:11434`.
 - Set `LAN_BROADCAST` to your subnet broadcast, such as `192.168.1.255`, if 255.255.255.255 does not work.
 - `PC_OFF_CMD` defaults to `sudo systemctl poweroff`; leave it at that value for poweroff.
@@ -433,7 +443,12 @@ docker compose ps
 docker compose logs --tail=100 ai-hub
 ```
 
-**Expected result:** one `ai-hub` container is running and the log contains `hub started on port 8088`.
+**Expected result:** `ai-hub` and `ai-hub-wol-helper` are running, and the hub log contains `hub started on port 8088`.
+
+The Wake-on-LAN helper runs as an unprivileged host-network container, listens
+only on the configured Docker bridge address, and accepts only authenticated
+requests to wake the configured PC. The main hub does not receive the Docker
+socket.
 
 Check a direct HTTP response:
 
@@ -492,11 +507,13 @@ This is a deliberate manual power-off command. Confirm no unsaved work is open f
 
 ## Phase 10: Open and authenticate the hub
 
-On a browser inside the same LAN:
+From the client computer, open an SSH tunnel to the server:
 
-```text
-http://SERVER_IP:8088
+```bash
+ssh -L 8088:127.0.0.1:8088 SERVER_USER@SERVER_IP
 ```
+
+Then browse to `http://127.0.0.1:8088`. Keep the tunnel open while using the hub.
 
 Log in with `HUB_PASSWORD`.
 
@@ -760,7 +777,10 @@ Choose one:
 
 ### Option A: Trusted LAN only
 
-- Keep `HUB_COOKIE_SECURE=false`.
+- Keep the port bound to loopback and access it through an SSH tunnel, or bind
+  `HUB_BIND_ADDRESS` to a VPN interface address.
+- Set `HUB_COOKIE_SECURE=false` only for access over an encrypted VPN or an
+  isolated trusted LAN; HTTP does not protect credentials on an untrusted LAN.
 - Do not forward port 8088.
 - Use Tailscale or WireGuard for remote access.
 - Use a strong `HUB_PASSWORD`.
@@ -784,7 +804,10 @@ HUB_COOKIE_SECURE=true
 6. Test login over HTTPS.
 7. Confirm an HTTP cookie is not accepted.
 
-Do not expose this application without TLS and network restrictions.
+The Docker port is bound to loopback by default, so a reverse proxy on the
+same Docker network can reach the service without exposing port 8088 on the
+host's network interfaces. Do not expose this application without TLS and
+network restrictions.
 
 ---
 
@@ -826,6 +849,19 @@ Rerun the setup verifier if SSH stops working:
 ```bash
 ./scripts/verify_setup.sh
 ```
+
+## Updating Python dependencies
+
+The Docker image installs only the exact, hash-verified packages in
+`ai/hub/requirements.txt`. To intentionally update them, use Python 3.12 with
+pip-tools and run:
+
+```bash
+pip-compile --generate-hashes --output-file=ai/hub/requirements.txt ai/hub/requirements.in
+pip-audit -r ai/hub/requirements.txt
+```
+
+Review any package changes before rebuilding the image.
 
 ---
 

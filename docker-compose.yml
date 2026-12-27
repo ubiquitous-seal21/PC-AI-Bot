@@ -5,13 +5,35 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
-      - "${PORT:-8088}:${PORT:-8088}"
+      - "${HUB_BIND_ADDRESS:-127.0.0.1}:${PORT:-8088}:${PORT:-8088}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      WOL_HELPER_URL: http://host.docker.internal:${WOL_HELPER_PORT:-19877}/wake
     volumes:
       - ./data:/data
       - ./ssh:/ssh:ro
-      - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - caddy_net
+  wol-helper:
+    build:
+      context: ./ai/hub
+      dockerfile: wol-helper.Dockerfile
+    container_name: ai-hub-wol-helper
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      HUB_WAKE_HELPER_TOKEN: ${HUB_WAKE_HELPER_TOKEN:?Set HUB_WAKE_HELPER_TOKEN in .env}
+      PC_MAC: ${PC_MAC:?Set PC_MAC in .env}
+      LAN_BROADCAST: ${LAN_BROADCAST:-255.255.255.255}
+      WOL_HELPER_BIND_ADDRESS: ${WOL_HELPER_BIND_ADDRESS:-172.17.0.1}
+      WOL_HELPER_PORT: ${WOL_HELPER_PORT:-19877}
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
 networks:
   caddy_net:
     external: true
