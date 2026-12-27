@@ -50,45 +50,22 @@ class EngineSafetyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.e.magic_packet()
 
-    def test_magic_packet_is_sent_to_configured_and_limited_broadcast(self):
-        original_mac = self.e.PC_MAC
-        original_broadcast = self.e.LAN_BROADCAST
-        try:
-            self.e.PC_MAC = "AA:BB:CC:DD:EE:FF"
-            self.e.LAN_BROADCAST = "192.168.1.255"
-            with patch.object(self.e.socket, "socket") as socket_factory, patch.object(
-                self.e.os.path, "exists", return_value=False
-            ):
-                sock = socket_factory.return_value
-                self.e.send_magic()
-                sent_addresses = [call.args[1][0] for call in sock.sendto.call_args_list]
-                self.assertIn("192.168.1.255", sent_addresses)
-                self.assertIn("255.255.255.255", sent_addresses)
-                sock.close.assert_called_once()
-        finally:
-            self.e.PC_MAC = original_mac
-            self.e.LAN_BROADCAST = original_broadcast
-
-    def test_magic_packet_uses_host_network_helper_when_docker_socket_is_available(self):
+    def test_magic_packet_uses_authenticated_wake_helper(self):
         self.e.PC_MAC = "AA:BB:CC:DD:EE:FF"
-        image = type("P", (), {"returncode": 0, "stdout": "hub-image\n", "stderr": ""})
-        helper = type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})
-        with patch.object(self.e.os.path, "exists", return_value=True), patch.object(
-            self.e, "run", side_effect=[image, helper]
-        ) as run:
+        with patch.dict(os.environ, {"HUB_WAKE_HELPER_TOKEN": "a" * 64}), patch.object(
+            self.e.requests.Session, "post"
+        ) as post:
+            post.return_value.raise_for_status.return_value = None
             self.e.send_magic()
-        command = run.call_args_list[1].args[0]
-        self.assertIn("--network", command)
-        self.assertIn("host", command)
+        self.assertEqual(post.call_args.args[0], "http://host.docker.internal:19877/wake")
+        self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer " + "a" * 64)
 
-    def test_magic_packet_reports_host_helper_failure_without_container_network_fallback(self):
+    def test_magic_packet_reports_wake_helper_failure_without_udp_fallback(self):
         self.e.PC_MAC = "AA:BB:CC:DD:EE:FF"
-        image = type("P", (), {"returncode": 0, "stdout": "hub-image\n", "stderr": ""})
-        helper = type("P", (), {"returncode": 1, "stdout": "", "stderr": "network host denied"})
-        with patch.object(self.e.os.path, "exists", return_value=True), patch.object(
-            self.e, "run", side_effect=[image, helper]
+        with patch.dict(os.environ, {"HUB_WAKE_HELPER_TOKEN": "a" * 64}), patch.object(
+            self.e.requests.Session, "post", side_effect=self.e.requests.ConnectionError("helper unavailable")
         ), patch.object(self.e.socket, "socket") as sock:
-            with self.assertRaisesRegex(RuntimeError, "network host denied"):
+            with self.assertRaisesRegex(RuntimeError, "restricted helper"):
                 self.e.send_magic()
             sock.assert_not_called()
 
@@ -485,6 +462,40 @@ class EngineSafetyTests(unittest.TestCase):
             self.e.validate_public_url("http://169.254.169.254/latest/meta-data")
         with self.assertRaises(RuntimeError):
             self.e.validate_public_url("file:///etc/passwd")
+
+    def test_url_validation_rejects_mixed_public_and_private_dns_answers(self):
+        public = (self.e.socket.AF_INET, self.e.socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))
+        private = (self.e.socket.AF_INET, self.e.socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))
+        with patch.object(self.e.socket, "getaddrinfo", return_value=[public, private]):
+            with self.assertRaisesRegex(RuntimeError, "private"):
+                self.e.validate_public_url("https://example.com/")
+
+    def test_pinned_http_connection_uses_validated_address_without_dns(self):
+        adapter = self.e._PinnedHTTPAdapter(["203.0.113.10", "203.0.113.11"])
+        try:
+            request = self.e.requests.Request("GET", "http://example.com/").prepare()
+            pool = adapter.get_connection_with_tls_context(request, verify=True)
+            connection = pool.ConnectionCls(host="example.com", port=80, timeout=10)
+            with patch.object(self.e.socket, "create_connection", return_value=object()) as connect:
+                connection._new_conn()
+            self.assertEqual(connect.call_args.args[0], ("203.0.113.10", 80))
+        finally:
+            adapter.close()
+
+    def test_public_http_get_revalidates_redirects_before_connecting(self):
+        public = (self.e.socket.AF_INET, self.e.socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))
+        private = (self.e.socket.AF_INET, self.e.socket.SOCK_STREAM, 6, "", ("127.0.0.1", 80))
+        redirect = type("Response", (), {
+            "status_code": 302,
+            "headers": {"Location": "http://127.0.0.1/admin"},
+            "close": lambda self: None,
+        })()
+        with patch.object(self.e.socket, "getaddrinfo", side_effect=[[public], [private]]), patch.object(
+            self.e.requests.Session, "get", return_value=redirect
+        ) as get:
+            with self.assertRaisesRegex(RuntimeError, "private"):
+                self.e.public_http_get("https://example.com/")
+        get.assert_called_once()
 
     def test_pause_toggle_is_persistent_in_process(self):
         self.assertTrue(self.e.set_paused(True))

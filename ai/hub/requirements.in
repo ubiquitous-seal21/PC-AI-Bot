@@ -1,0 +1,7 @@
+flask
+waitress
+requests
+trafilatura
+pypdf
+faster-whisper
+yt-dlp[default]

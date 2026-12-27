@@ -2,10 +2,12 @@
 import datetime
 import hashlib
 import os
+import re
+import secrets
 import threading
 import time
 
-from flask import Flask, jsonify, request, send_from_directory, session
+from flask import Flask, g, jsonify, make_response, request, session
 
 import engine as E
 import jobqueue as Q
@@ -22,7 +24,7 @@ app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
 app.config["SESSION_COOKIE_SAMESITE"] = "Strict"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
-app.config["SESSION_COOKIE_SECURE"] = os.environ.get("HUB_COOKIE_SECURE", "false").lower() in ("1", "true", "yes")
+app.config["SESSION_COOKIE_SECURE"] = os.environ.get("HUB_COOKIE_SECURE", "true").lower() in ("1", "true", "yes")
 app.config["PERMANENT_SESSION_LIFETIME"] = datetime.timedelta(hours=12)
 app.secret_key = hashlib.sha256(("hub-session|" + PASSWORD).encode()).digest()
 app.register_blueprint(Q.api)
@@ -46,6 +48,19 @@ def upload_too_large(_):
     return err(f"Upload exceeds the {MAX_UPLOAD_MB} MB limit.", 413)
 
 
+@app.after_request
+def security_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if request.path == "/" and getattr(g, "script_nonce", None):
+        response.headers["Content-Security-Policy"] = (
+            f"script-src 'nonce-{g.script_nonce}'; object-src 'none'; "
+            "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+    return response
+
+
 @app.before_request
 def guard():
     p = request.path
@@ -66,7 +81,13 @@ def guard():
 
 @app.get("/")
 def index():
-    return send_from_directory(os.path.dirname(os.path.abspath(__file__)), "index.html")
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html"),
+              encoding="utf-8") as index_file:
+        body = index_file.read()
+    nonce = secrets.token_urlsafe(18)
+    body = re.sub(r"<script(?=[\s>])", f'<script nonce="{nonce}"', body)
+    g.script_nonce = nonce
+    return make_response(body)
 
 
 @app.get("/favicon.ico")
